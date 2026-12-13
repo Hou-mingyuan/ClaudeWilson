@@ -850,6 +850,7 @@ final class PersonaState {
         store.remove(DEVICE_OVERRIDE + user);
         store.remove(DEVICE_HOOK_ONLY + user);
         store.remove(CUSTOM_DEVICE + user);
+        store.remove(DEVICE + user);
     }
 
     /** Custom 14-field device row for this space, or null when the catalog/self row is used. */

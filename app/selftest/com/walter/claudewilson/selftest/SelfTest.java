@@ -291,6 +291,7 @@ public final class SelfTest {
         atomicTextFilePersistsAndReplacesCleanly();
         telemetryRingAndStagingDeltaSuite();
         claude26121119DefensesWork();
+        targetDomainSplitEgressRulesWork();
 
         report();
     }
@@ -2692,6 +2693,35 @@ public final class SelfTest {
                 mdMasked.contains("8f3a1c09...") && !mdMasked.contains(oldFid)
                         && mdMasked.contains("RESTRICTED_LEAK"),
                 "md len=" + mdMasked.length());
+
+        // 4. Objective mode (expected=null) decouples Ledger from active persona/region switches:
+        //    multi-value hardware history produces zero DRIFT & accurate distinctValueCount,
+        //    while objective RESTRICTED_LEAK & TAINTED_IDENTITY still trigger.
+        List<PersonaMatchEngine.UploadRecord> objRecs = Arrays.asList(
+                new PersonaMatchEngine.UploadRecord("model", "SM-S938B", "Firelog", 3000L, 4000L, 2, 1L),
+                new PersonaMatchEngine.UploadRecord("model", "Pixel 9 Pro", "Firelog", 1000L, 2000L, 1, 0L),
+                new PersonaMatchEngine.UploadRecord("mcc_mnc", "23410", "Firelog", 3000L, 4000L, 1, 1L),
+                new PersonaMatchEngine.UploadRecord("mcc_mnc", "46000", "Firelog", 1000L, 2000L, 3, 0L),
+                new PersonaMatchEngine.UploadRecord("firebase_fid", oldFid, "Firebase", 1000L, 4000L, 5, 1L));
+        PersonaMatchEngine.MatchReport obj = PersonaMatchEngine.evaluate(
+                tables, "claude", null, objRecs);
+        PersonaMatchEngine.FieldRow objModel = null;
+        for (PersonaMatchEngine.FieldRow row : obj.rows) {
+            if ("model".equals(row.fieldKey)) {
+                objModel = row;
+            }
+        }
+        String objMd = PersonaMatchEngine.exportObjectiveMarkdown(obj, "claude", "0", true);
+        check("Objective Ledger evaluates multi-value fields without persona drift",
+                obj.driftCount == 0 && obj.unobservedCount == 0
+                        && obj.leakCount == 1 && obj.taintedCount == 1
+                        && obj.multiValueCount == 2
+                        && objModel != null && objModel.distinctValueCount == 2
+                        && PersonaMatchEngine.VERDICT_MATCH.equals(objModel.verdict)
+                        && objMd.contains("| Values |") && !objMd.contains("| Expected |")
+                        && objMd.contains("RECORDED") && !objMd.contains("DRIFT")
+                        && objMd.contains("8f3a1c09...") && !objMd.contains(oldFid),
+                "drift=" + obj.driftCount + " multi=" + obj.multiValueCount);
         check("parseOffsetSeconds handles seconds and UTC strings",
                 Integer.valueOf(28800).equals(PersonaMatchEngine.parseOffsetSeconds("28800"))
                         && Integer.valueOf(-18000).equals(PersonaMatchEngine.parseOffsetSeconds("UTC-5"))
@@ -4486,6 +4516,130 @@ public final class SelfTest {
                                 DiagnosticClassifier.dimensionFor(cnWarnModel.item("target.ime_usb")))
                         && DiagnosticClassifier.DIM_STEALTH.equals(
                                 DiagnosticClassifier.dimensionFor(cnWarnModel.item("target.hw_ext"))));
+    }
+
+    private static void targetDomainSplitEgressRulesWork() {
+        check("TargetRegistry defines Cloudflare trace probe domains per target without non-trace auth domains",
+                TargetRegistry.CLAUDE.egressProbeDomains().equals(
+                        Arrays.asList("claude.ai", "anthropic.com"))
+                        && TargetRegistry.CHATGPT.egressProbeDomains().equals(
+                                Arrays.asList("chatgpt.com", "openai.com"))
+                        && !TargetRegistry.CHATGPT.egressProbeDomains().contains("auth0.com")
+                        && TargetRegistry.findById("claude") == TargetRegistry.CLAUDE
+                        && TargetRegistry.findById(" CHATGPT ") == TargetRegistry.CHATGPT
+                        && TargetRegistry.findById("") == null
+                        && TargetRegistry.findById("unknown") == null);
+
+        List<String> targetHosts = Arrays.asList("claude.ai", "anthropic.com", "chatgpt.com", "openai.com");
+        check("NetworkRules.isAllowedProbeHost allows neutral + registered target hosts and blocks suffix spoofs",
+                NetworkRules.isAllowedProbeHost("claude.ai", targetHosts)
+                        && NetworkRules.isAllowedProbeHost("api.anthropic.com", targetHosts)
+                        && NetworkRules.isAllowedProbeHost("chatgpt.com", targetHosts)
+                        && NetworkRules.isAllowedProbeHost("ip.net.coffee", targetHosts)
+                        && !NetworkRules.isAllowedProbeHost("evilclaude.ai", targetHosts)
+                        && !NetworkRules.isAllowedProbeHost("claude.ai.evil.com", targetHosts)
+                        && !NetworkRules.isAllowedProbeHost("auth0.com", targetHosts)
+                        && !NetworkRules.isAllowedProbeHost("", targetHosts)
+                        && !NetworkRules.isAllowedProbeHost(null, targetHosts));
+
+        check("NetworkRules trace & IP-scoped geoip URL builders preserve split-route IPs and reject injection",
+                "https://claude.ai/cdn-cgi/trace".equals(NetworkRules.egressTraceUrl("claude.ai"))
+                        && "https://chatgpt.com/cdn-cgi/trace".equals(NetworkRules.egressTraceUrl(" CHATGPT.COM "))
+                        && NetworkRules.egressTraceUrl("bad host/path").isEmpty()
+                        && NetworkRules.isValidIpLiteral("23.106.1.2")
+                        && NetworkRules.isValidIpLiteral("2001:db8::1")
+                        && !NetworkRules.isValidIpLiteral("23.106.1.2/../../etc")
+                        && !NetworkRules.isValidIpLiteral("")
+                        && "https://ipinfo.io/23.106.1.2/json".equals(NetworkRules.ipinfoLookupUrl("23.106.1.2"))
+                        && "https://ipinfo.io/json".equals(NetworkRules.ipinfoLookupUrl(""))
+                        && NetworkRules.ipApiLookupUrl("23.106.1.2").startsWith("http://ip-api.com/json/23.106.1.2?fields=")
+                        && NetworkRules.ipApiLookupUrl("").startsWith("http://ip-api.com/json/?fields="));
+
+        String qkClaude = IpGuardPolicy.shellQuickCheckCommand("com.walter.claudewilson", "claude");
+        String qkChatgpt = IpGuardPolicy.shellQuickCheckCommand("com.walter.claudewilson", "chatgpt");
+        String qkBadTarget = IpGuardPolicy.shellQuickCheckCommand("com.walter.claudewilson", "claude;rm -rf /");
+        check("IpGuardPolicy.shellQuickCheckCommand scopes Bridge egress by validated target id",
+                qkClaude.contains("com.walter.claudewilson.Bridge egress claude 2>/dev/null")
+                        && qkChatgpt.contains("com.walter.claudewilson.Bridge egress chatgpt 2>/dev/null")
+                        && qkBadTarget.contains("com.walter.claudewilson.Bridge egress 2>/dev/null")
+                        && !qkBadTarget.contains("rm -rf"));
+
+        // RSI universal scenario matrix for tool-agnostic Route, DNS & Footer verdicts
+        int scVpnIn = NetworkRules.classifyRoute(true, 10250, "0-10249,10250-99999", false, 0, true, false);
+        int scVpnExcl = NetworkRules.classifyRoute(true, 10250, "0-10249,10251-99999", false, 0, true, false);
+        int scVpnGlobal = NetworkRules.classifyRoute(true, 10250, "", false, 0, true, false);
+        int scTproxyOk = NetworkRules.classifyRoute(false, 10250, "", true, 0, false, false);
+        int scTproxyExcl = NetworkRules.classifyRoute(false, 10250, "", true, 1, false, false);
+        int scKernelTun = NetworkRules.classifyRoute(false, 10250, "", false, 0, true, false);
+        int scExternal = NetworkRules.classifyRoute(false, 10250, "", false, 0, false, false);
+        int scRestricted = NetworkRules.classifyRoute(false, 10250, "", false, 0, false, true);
+        check("RSI route matrix separates true UID bypass from external links (soft-router/eSIM/region switch)",
+                scVpnIn == NetworkRules.ROUTE_IN_VPN && NetworkRules.routeStateOf(scVpnIn) == 1 && !NetworkRules.isRouteBypassed(scVpnIn)
+                        && scVpnExcl == NetworkRules.ROUTE_BYPASS_VPN && NetworkRules.routeStateOf(scVpnExcl) == 0 && NetworkRules.isRouteBypassed(scVpnExcl)
+                        && scVpnGlobal == NetworkRules.ROUTE_VPN_ON && NetworkRules.routeStateOf(scVpnGlobal) == 1
+                        && scTproxyOk == NetworkRules.ROUTE_TPROXY && NetworkRules.routeStateOf(scTproxyOk) == 1
+                        && scTproxyExcl == NetworkRules.ROUTE_BYPASS_TPROXY && NetworkRules.routeStateOf(scTproxyExcl) == 0 && NetworkRules.isRouteBypassed(scTproxyExcl)
+                        && scKernelTun == NetworkRules.ROUTE_KERNEL_TUN && NetworkRules.routeStateOf(scKernelTun) == 1
+                        && scExternal == NetworkRules.ROUTE_EXTERNAL_LINK && NetworkRules.routeStateOf(scExternal) == -1 && !NetworkRules.isRouteBypassed(scExternal)
+                        && scRestricted == NetworkRules.ROUTE_RESTRICTED_DIRECT && NetworkRules.routeStateOf(scRestricted) == 0 && !NetworkRules.isRouteBypassed(scRestricted));
+
+        check("RSI footer alerts only report target-bypassed on proven UID exclusion and spare non-VPN links from Always-On nag",
+                NetworkRules.classifyFooter(scVpnExcl, false, false, true, true) == NetworkRules.FOOTER_TARGET_BYPASSED
+                        && NetworkRules.classifyFooter(scTproxyExcl, false, false, false, false) == NetworkRules.FOOTER_TARGET_BYPASSED
+                        && NetworkRules.classifyFooter(scRestricted, true, false, false, false) == NetworkRules.FOOTER_RESTRICTED_EGRESS
+                        && NetworkRules.classifyFooter(scExternal, false, false, false, false) == NetworkRules.FOOTER_NONE
+                        && NetworkRules.classifyFooter(scKernelTun, false, false, false, false) == NetworkRules.FOOTER_NONE
+                        && NetworkRules.classifyFooter(scVpnIn, false, true, true, true) == NetworkRules.FOOTER_PRIVATE_DNS_BYPASS
+                        && NetworkRules.classifyFooter(scVpnIn, false, false, true, false) == NetworkRules.FOOTER_ALWAYS_ON_OFF
+                        && NetworkRules.classifyFooter(scVpnIn, false, false, true, true) == NetworkRules.FOOTER_NONE);
+
+        check("RSI DNS matrix treats non-restricted external links as neutral instead of false direct-leak red",
+                NetworkRules.classifyDns(true, 3, 0, false, false, false) == NetworkRules.DNS_PRIVATE_BYPASS
+                        && NetworkRules.dnsStateOf(NetworkRules.DNS_PRIVATE_BYPASS) == 0
+                        && NetworkRules.classifyDns(false, 3, 3, false, false, false) == NetworkRules.DNS_FAKE_IP
+                        && NetworkRules.dnsStateOf(NetworkRules.DNS_FAKE_IP) == 1
+                        && NetworkRules.classifyDns(false, 3, 0, true, true, false) == NetworkRules.DNS_TPROXY
+                        && NetworkRules.classifyDns(false, 3, 0, false, true, false) == NetworkRules.DNS_TUNNEL
+                        && NetworkRules.classifyDns(false, 3, 0, false, false, false) == NetworkRules.DNS_EXTERNAL_OK
+                        && NetworkRules.dnsStateOf(NetworkRules.DNS_EXTERNAL_OK) == -1
+                        && NetworkRules.classifyDns(false, 3, 0, false, false, true) == NetworkRules.DNS_RESTRICTED_DIRECT
+                        && NetworkRules.dnsStateOf(NetworkRules.DNS_RESTRICTED_DIRECT) == 0
+                        && NetworkRules.classifyDns(false, 0, 0, false, false, false) == NetworkRules.DNS_UNREAD);
+
+        // Immediate UI/daemon probe reconciliation: offline pre-arm lock + 0s auto-unlock on compliant return
+        java.util.Set<String> cnRest = new java.util.LinkedHashSet<String>(Arrays.asList("CN", "HK"));
+        IpGuardPolicy.Config strictCfg = IpGuardPolicy.Config.defaults();
+        IpGuardPolicy.ProbeSync psLockCn = IpGuardPolicy.reconcileProbe(
+                BodyguardPolicy.MODE_BLOCK_KILL, strictCfg, "AU", "203.0.113.10", "AU",
+                false, false, "223.166.79.193", "CN", true, true, cnRest);
+        IpGuardPolicy.ProbeSync psStayLockedCn = IpGuardPolicy.reconcileProbe(
+                BodyguardPolicy.MODE_BLOCK_KILL, strictCfg, "AU", "203.0.113.10", "AU",
+                true, true, "223.166.79.193", "CN", true, true, cnRest);
+        IpGuardPolicy.ProbeSync psUnlockAu = IpGuardPolicy.reconcileProbe(
+                BodyguardPolicy.MODE_BLOCK_KILL, strictCfg, "AU", "203.0.113.10", "AU",
+                true, true, "203.0.113.20", "AU", true, true, cnRest);
+        IpGuardPolicy.ProbeSync psKeepNonIpLock = IpGuardPolicy.reconcileProbe(
+                BodyguardPolicy.MODE_BLOCK_KILL, strictCfg, "AU", "203.0.113.10", "AU",
+                true, false, "203.0.113.10", "AU", true, true, cnRest);
+        IpGuardPolicy.ProbeSync psFirstBase = IpGuardPolicy.reconcileProbe(
+                BodyguardPolicy.MODE_BLOCK_KILL, strictCfg, "AU", "", "",
+                false, false, "203.0.113.10", "AU", true, true, cnRest);
+        IpGuardPolicy.ProbeSync psUnreachable = IpGuardPolicy.reconcileProbe(
+                BodyguardPolicy.MODE_BLOCK_KILL, strictCfg, "AU", "203.0.113.10", "AU",
+                false, false, "", "", true, true, cnRest);
+        check("IpGuardPolicy.reconcileProbe pre-arm locks CN, 0s auto-unlocks AU, preserves non-IP locks & pins first baseline",
+                psLockCn.action == IpGuardPolicy.SYNC_LOCK && "restricted".equals(psLockCn.kind)
+                        && psStayLockedCn.action == IpGuardPolicy.SYNC_NONE
+                        && psUnlockAu.action == IpGuardPolicy.SYNC_UNLOCK && psUnlockAu.rollBaseline
+                        && psKeepNonIpLock.action == IpGuardPolicy.SYNC_NONE
+                        && psFirstBase.action == IpGuardPolicy.SYNC_ROLL_BASELINE && psFirstBase.rollBaseline
+                        && psUnreachable.action == IpGuardPolicy.SYNC_NONE
+                        && IpGuardPolicy.isStaleLockResolved("", "egress:JP->AU")
+                        && IpGuardPolicy.isStaleLockResolved("", "ip:flip:1.1.1.1->2.2.2.2")
+                        && !IpGuardPolicy.isStaleLockResolved("", "api:TelephonyManager.getImei")
+                        && !IpGuardPolicy.isStaleLockResolved("", "config:missing")
+                        && IpGuardPolicy.isStaleLockResolved("AU", "egress:JP->AU")
+                        && !IpGuardPolicy.isStaleLockResolved("JP", "egress:JP->AU"));
     }
 
     // ---- harness -----------------------------------------------------------------------

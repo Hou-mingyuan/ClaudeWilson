@@ -40,6 +40,8 @@ final class NetworkActions {
                 : "DR=0; TPTCP=0; UBYP=0; ";
         String uMin = String.valueOf(u * 100000);
         String uMax = String.valueOf(u * 100000 + 99999);
+        String targetArg = (target != null && target.id().matches("[a-z0-9-]{1,24}"))
+                ? " " + target.id() : "";
         String script =
                 "APK=$(pm path " + selfPackage + " | cut -d: -f2); "
                 + "CONN=$(dumpsys connectivity 2>/dev/null"
@@ -48,7 +50,7 @@ final class NetworkActions {
                 // so a secondary profile's VPN (e.g. Secure Folder u150 tun1 HttpProxy) can never
                 // hijack u0's egress probe or VPN metadata.
                 + "VLINE=$(printf '%s\\n' \"$CONN\" | awk -v umin=" + uMin + " -v umax=" + uMax + " '"
-                + "/NetworkAgentInfo/ && /Transports:[^]]*VPN/ {"
+                + "/NetworkAgentInfo/ && /Transports: [A-Z0-9_|]*VPN/ && !/NOT_VPN/ {"
                 + "  if (match($0, /OwnerUid: [0-9]+/)) {"
                 + "    ou = substr($0, RSTART+10, RLENGTH-10) + 0;"
                 + "    if (ou >= umin && ou <= umax) { print; exit }"
@@ -67,7 +69,7 @@ final class NetworkActions {
                 + " PROXY=\"-Dhttps.proxyHost=$PH -Dhttps.proxyPort=$PP"
                 + " -Dhttp.proxyHost=$PH -Dhttp.proxyPort=$PP\"; "
                 + "app_process $PROXY -Djava.class.path=$APK /system/bin "
-                + "com.walter.claudewilson.Bridge net; "
+                + "com.walter.claudewilson.Bridge net" + targetArg + "; "
                 + "D=$(printf '%s\\n' \"$VLINE\" | grep -o 'VPN:[A-Za-z0-9_.]*' | head -1 | cut -d: -f2); "
                 + "B=$(printf '%s\\n' \"$VLINE\" | grep -o 'bypassable=[a-z]*' | head -1 | cut -d= -f2); "
                 + "VR=$(printf '%s\\n' \"$VLINE\" | sed -n 's/.*UidRanges: \\(\\[[^]]*\\]\\).*/\\1/p'"
@@ -78,6 +80,10 @@ final class NetworkActions {
                 + "fi; "
                 + uidLookup
                 + tproxyAudit
+                + "KTUN=''; "
+                + "for d in /sys/class/net/*; do n=\"${d##*/}\"; "
+                + "case \"$n\" in tun*|utun*|wg*|tailscale*|ppp*|warp*) "
+                + "ip link show dev \"$n\" 2>/dev/null | grep -q 'UP' && KTUN=\"$n\" && break ;; esac; done; "
                 + "echo LOCK app=$(settings get secure always_on_vpn_app)"
                 + " down=$(settings get secure always_on_vpn_lockdown)"
                 + " vpn=$D bypass=$B"
@@ -85,7 +91,7 @@ final class NetworkActions {
                 + " pdnsspec=$(settings get global private_dns_specifier)"
                 + " gproxy=$(settings get global http_proxy)"
                 + " dns53=$DR tptcp=$TPTCP; "
-                + "echo \"ROUTE uid=$TUID uidbypass=$UBYP uidranges=$VR\"";
+                + "echo \"ROUTE uid=$TUID uidbypass=$UBYP ktun=$KTUN uidranges=$VR\"";
         if (root) {
             return RootShell.runRoot(script, 4096, 30000L);
         }

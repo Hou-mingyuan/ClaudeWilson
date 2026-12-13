@@ -52,16 +52,11 @@ final class LedgerIngestor {
 
     private static final class CachedReport {
         final long gen;
-        final String activeIso;
         final PersonaMatchEngine.MatchReport report;
-        final PersonaMatchEngine.PersonaSnapshot expected;
 
-        CachedReport(long gen, String activeIso, PersonaMatchEngine.MatchReport report,
-                     PersonaMatchEngine.PersonaSnapshot expected) {
+        CachedReport(long gen, PersonaMatchEngine.MatchReport report) {
             this.gen = gen;
-            this.activeIso = activeIso;
             this.report = report;
-            this.expected = expected;
         }
     }
 
@@ -447,67 +442,26 @@ final class LedgerIngestor {
     }
 
     /**
-     * Returns the expected persona snapshot only when a region persona is currently active and
-     * matches the latest stored snapshot; returns {@code null} in Native mode so stale prior-region
-     * expectations never leak into the Ledger.
+     * Evaluates the objective Upload Ledger report (cached in RAM by LedgerDb generation).
+     * Strictly decoupled from the active region/persona selection so switching regions or Native
+     * mode never mutates historical upload statistics.
      */
-    static PersonaMatchEngine.PersonaSnapshot currentExpectedSnapshot(Context context,
-                                                                      String targetId,
-                                                                      String userId) {
-        String activeIso = activeRegionIso();
-        if (activeIso.isEmpty()) {
-            return null;
-        }
-        String u = normalizeUser(userId);
-        LedgerDb db = LedgerDb.get(context);
-        long gen = db.generation();
-        String cacheKey = targetId + "|" + u;
-        CachedReport cached = REPORT_CACHE.get(cacheKey);
-        if (cached != null && cached.gen == gen && activeIso.equals(cached.activeIso)) {
-            return cached.expected;
-        }
-        PersonaMatchEngine.PersonaSnapshot snap = db.latestPersonaSnapshot(targetId, u);
-        if (snap == null || snap.regionIso.isEmpty() || !snap.regionIso.equalsIgnoreCase(activeIso)) {
-            return null;
-        }
-        return snap;
-    }
-
-    /** Evaluates the current Persona-Match Ledger report (cached in RAM by LedgerDb generation). */
     static PersonaMatchEngine.MatchReport buildReport(Context context, String targetId,
                                                       String userId) {
         String u = normalizeUser(userId);
         migrateLegacyTelemetryOnce(context, targetId, u);
         LedgerDb db = LedgerDb.get(context);
         long gen = db.generation();
-        String activeIso = activeRegionIso();
         String cacheKey = targetId + "|" + u;
         CachedReport cached = REPORT_CACHE.get(cacheKey);
-        if (cached != null && cached.gen == gen && activeIso.equals(cached.activeIso)) {
+        if (cached != null && cached.gen == gen) {
             return cached.report;
-        }
-        PersonaMatchEngine.PersonaSnapshot expected = null;
-        if (!activeIso.isEmpty()) {
-            PersonaMatchEngine.PersonaSnapshot snap = db.latestPersonaSnapshot(targetId, u);
-            if (snap != null && !snap.regionIso.isEmpty()
-                    && snap.regionIso.equalsIgnoreCase(activeIso)) {
-                expected = snap;
-            }
         }
         List<PersonaMatchEngine.UploadRecord> records = db.loadObservations(targetId, u);
         PersonaMatchEngine.MatchReport report =
-                PersonaMatchEngine.evaluate(TablesLoader.load(context), targetId, expected, records);
-        REPORT_CACHE.put(cacheKey, new CachedReport(gen, activeIso, report, expected));
+                PersonaMatchEngine.evaluate(TablesLoader.load(context), targetId, null, records);
+        REPORT_CACHE.put(cacheKey, new CachedReport(gen, report));
         return report;
-    }
-
-    private static String activeRegionIso() {
-        int idx = RegionSelection.regionIdx;
-        if (idx < 0 || idx >= Regions.ALL.size()) {
-            return "";
-        }
-        String iso = Regions.ALL.get(idx).iso;
-        return iso == null ? "" : iso.toLowerCase(Locale.ROOT);
     }
 
     /** One-time import of pre-ledger TelemetryStore history.jsonl + latest.json into ledger.db. */

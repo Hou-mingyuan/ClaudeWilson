@@ -711,9 +711,6 @@ final class Dashboard extends UiSection {
             return false;
         }
         String isoUp = com.walter.claudewilson.model.IpGuardPolicy.normalizeIso(activeIso);
-        if (isoUp.isEmpty()) {
-            return false;
-        }
         String effectiveCause = BodyguardStore.lockReason(Dashboard.this, target.id());
         if (effectiveCause.isEmpty()) {
             List<LedgerDb.Incident> history =
@@ -726,16 +723,22 @@ final class Dashboard extends UiSection {
                 }
             }
         }
-        boolean lockResolved = "config:missing".equals(effectiveCause)
-                || "config:corrupt".equals(effectiveCause)
-                || effectiveCause.isEmpty()
-                || isoUp.equalsIgnoreCase(
-                        com.walter.claudewilson.model.IpGuardPolicy
-                                .parseTargetIsoFromSignal(effectiveCause));
+        boolean lockResolved = com.walter.claudewilson.model.IpGuardPolicy
+                .isStaleLockResolved(isoUp, effectiveCause);
         if (lockResolved) {
             BodyguardStore.setLocked(Dashboard.this, target.id(), false);
             if (RootShell.rootReady()) {
-                new RootActions(Dashboard.this).syncBodyguardLock(target, false);
+                RootActions ra = new RootActions(Dashboard.this);
+                ra.syncBodyguardLock(target, false);
+                if (isoUp.isEmpty()) {
+                    ra.syncIpGuardDaemon(
+                            target,
+                            com.walter.claudewilson.model.BodyguardPolicy.MODE_OFF,
+                            BodyguardStore.ipGuardConfig(Dashboard.this, user),
+                            "",
+                            com.walter.claudewilson.platform.TablesLoader.load(
+                                    getApplicationContext()));
+                }
             }
             return true;
         }
@@ -2598,6 +2601,30 @@ final class Dashboard extends UiSection {
         Audit.record(this, "revert", "u" + userId + " -> " + (result.ok ? "ok" : "failed")
                 + (result.aidRestored ? " aid" : "")
                 + " " + com.walter.claudewilson.model.ShellQuote.suRcTag(result.output));
+        // Always tear down simulated-region IP Guard & IP-flip locks when reverting to native mode,
+        // even if baseline readback reported PARTIAL, so stale region-drift banners never linger.
+        final TargetSpec revTarget = Targets.current();
+        if (BodyguardStore.isLocked(this, revTarget.id())) {
+            String revReason = BodyguardStore.lockReason(this, revTarget.id());
+            if (revReason.isEmpty()
+                    || com.walter.claudewilson.model.IpGuardPolicy.isIpFlipSignal(revReason)) {
+                BodyguardStore.setLocked(this, revTarget.id(), false);
+            }
+        }
+        if (RootShell.rootReady()) {
+            RootActions ra = new RootActions(this);
+            ra.syncIpv6Enforcement(true);
+            ra.syncBodyguardLock(revTarget, BodyguardStore.isLocked(this, revTarget.id()));
+            RootShell.run("rm -f " + com.walter.claudewilson.model.IpGuardPolicy
+                    .lastTargetIpPath(revTarget.id()) + " 2>/dev/null || true", 32);
+            ra.syncIpGuardDaemon(
+                    revTarget,
+                    com.walter.claudewilson.model.BodyguardPolicy.MODE_OFF,
+                    BodyguardStore.ipGuardConfig(this, userId),
+                    "",
+                    com.walter.claudewilson.platform.TablesLoader.load(
+                            getApplicationContext()));
+        }
         if (result.ok) {
             applyZone = null; applyLocale = null;
             regionApplied = false;
@@ -2605,26 +2632,6 @@ final class Dashboard extends UiSection {
             // injection layer can move must stop reporting themselves as ticked.
             new PersonaState(this).clearInjected(userId);
             if (personaPanel != null) personaPanel.clearPublishedConfig();
-            final TargetSpec revTarget = Targets.current();
-            if (BodyguardStore.isLocked(this, revTarget.id())
-                    && com.walter.claudewilson.model.IpGuardPolicy.isIpFlipSignal(
-                            BodyguardStore.lockReason(this, revTarget.id()))) {
-                BodyguardStore.setLocked(this, revTarget.id(), false);
-            }
-            if (RootShell.rootReady()) {
-                RootActions ra = new RootActions(this);
-                ra.syncIpv6Enforcement(true);
-                ra.syncBodyguardLock(revTarget, BodyguardStore.isLocked(this, revTarget.id()));
-                RootShell.run("rm -f " + com.walter.claudewilson.model.IpGuardPolicy
-                        .lastTargetIpPath(revTarget.id()) + " 2>/dev/null || true", 32);
-                ra.syncIpGuardDaemon(
-                        revTarget,
-                        com.walter.claudewilson.model.BodyguardPolicy.MODE_OFF,
-                        BodyguardStore.ipGuardConfig(this, userId),
-                        "",
-                        com.walter.claudewilson.platform.TablesLoader.load(
-                                getApplicationContext()));
-            }
             String backup = applyPrefs().getString("auto_backup", null);
             if (backup != null && RootShell.rootReady()) {
                 String restored = new TargetDataEdit().restorePath(this, Targets.current(),

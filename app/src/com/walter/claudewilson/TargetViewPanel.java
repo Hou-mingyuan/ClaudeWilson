@@ -86,11 +86,8 @@ final class TargetViewPanel extends UiSection {
     private static volatile String expandedSignal = null;
     private static volatile String expandedLedgerRow = null;
     private static volatile String expandedHttpKey = null;
-    private static volatile String expandedDiagKey = null;
-    private static volatile boolean ledgerMatchedOpen = false;
-    private static volatile boolean ledgerUnobservedOpen = false;
+    private static volatile boolean ledgerRecordedOpen = false;
     private static volatile boolean ledgerHttpOpen = false;
-    private static volatile boolean ledgerDiagOpen = false;
     private static final int MAX_COLLAPSED_INCIDENTS = 3;
 
     private static volatile String diagDim = DiagnosticClassifier.DIM_STEALTH;
@@ -191,12 +188,12 @@ final class TargetViewPanel extends UiSection {
                 : BodyguardPolicy.MODE_BLOCK_KILL.equals(mode) ? GREEN
                 : BodyguardPolicy.MODE_OBSERVE.equals(mode) ? AMBER : MUTE;
 
-        // Live Ledger badge
+        // Objective Ledger badge (independent of active region/persona)
         PersonaMatchEngine.MatchReport report = LedgerIngestor.buildReport(this, target.id(), userId);
-        String ledgerBadge = report.totalEvaluated > 0
-                ? report.matchedCount + "/" + report.totalEvaluated : "—";
-        int ledgerColor = (report.leakCount > 0 || report.taintedCount > 0) ? RED
-                : report.driftCount > 0 ? AMBER
+        int ledgerRisks = report.leakCount + report.taintedCount;
+        String ledgerBadge = ledgerRisks > 0 ? String.valueOf(ledgerRisks)
+                : (report.totalEvaluated > 0 ? String.valueOf(report.totalEvaluated) : "—");
+        int ledgerColor = ledgerRisks > 0 ? RED
                 : report.totalEvaluated > 0 ? GREEN : MUTE;
 
         // Live Diagnostics badge
@@ -522,12 +519,12 @@ final class TargetViewPanel extends UiSection {
         } else if (ipLocked) {
             stText = Lang.t("已拦住", "Blocked", "遮断");
             dotColor = RED; stColor = 0xFFFCA5A5; stFill = 0x22E55353; stStroke = RED;
-        } else if (!RootShell.rootReady() || BodyguardPolicy.MODE_OBSERVE.equals(mode)) {
-            stText = (expIso.isEmpty() ? "" : expIso + " · ") + Lang.t("提醒", "Alert", "通知");
-            dotColor = AMBER; stColor = AMBER; stFill = 0x1AE5A93B; stStroke = 0x66E5A93B;
         } else if (expIso.isEmpty()) {
-            stText = Lang.t("待选地区", "No region", "地域未選択");
+            stText = Lang.t("原机态待机", "Native standby", "純正待機");
             dotColor = DIM; stColor = DIM; stFill = CARD; stStroke = STROKE;
+        } else if (!RootShell.rootReady() || BodyguardPolicy.MODE_OBSERVE.equals(mode)) {
+            stText = expIso + " · " + Lang.t("提醒", "Alert", "通知");
+            dotColor = AMBER; stColor = AMBER; stFill = 0x1AE5A93B; stStroke = 0x66E5A93B;
         } else {
             stText = expIso + " · " + Lang.t("保护中", "Active", "保護中");
             dotColor = GREEN; stColor = GREEN; stFill = 0x1634D399; stStroke = 0x5934D399;
@@ -1246,25 +1243,20 @@ final class TargetViewPanel extends UiSection {
     }
 
     // =========================================================================
-    // TAB 2: PERSONA-MATCH LEDGER (报表)
+    // TAB 2: OBJECTIVE UPLOAD LEDGER (报表)
     // =========================================================================
 
     private void renderLedger(LinearLayout host) {
         final PersonaMatchEngine.MatchReport report =
                 LedgerIngestor.buildReport(this, target.id(), userId);
-        final PersonaMatchEngine.PersonaSnapshot expected =
-                LedgerIngestor.currentExpectedSnapshot(this, target.id(), userId);
         final List<DiagnosticArchiveParser.HttpEvent> httpEvents =
                 LedgerIngestor.loadHttpEvents(this, target.id(), userId, 30);
-        final List<DiagnosticArchiveParser.DimSignal> diagSignals =
-                LedgerIngestor.loadLatestDiagSignals(this, target.id(), userId);
 
         int leaks = report.leakCount + report.taintedCount;
-        int scoreColor = leaks > 0 ? RED
-                : report.driftCount > 0 ? AMBER
-                : report.totalEvaluated > 0 ? GREEN : MUTE;
+        int heroColor = leaks > 0 ? RED
+                : report.totalEvaluated > 0 ? FG : MUTE;
 
-        // 1. Hero Score Row (flat inside unified card)
+        // 1. Hero Objective Summary Row (decoupled from active persona/region)
         LinearLayout hero = new LinearLayout(this);
         hero.setOrientation(LinearLayout.HORIZONTAL);
         hero.setGravity(Gravity.CENTER_VERTICAL);
@@ -1277,33 +1269,32 @@ final class TargetViewPanel extends UiSection {
         left.setGravity(Gravity.BOTTOM);
         left.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
 
-        TextView pct = txt(report.totalEvaluated > 0 ? report.matchPercent + "%" : "—",
-                20, scoreColor);
-        pct.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-        left.addView(pct);
+        TextView totalTv = txt(report.totalEvaluated > 0
+                ? String.valueOf(report.totalEvaluated) : "—", 20, heroColor);
+        totalTv.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        left.addView(totalTv);
 
-        TextView ratio = txt(" " + report.matchedCount + "/" + report.totalEvaluated, 10, DIM);
-        ratio.setTypeface(Typeface.MONOSPACE);
-        ratio.setPadding(dp(this, 2), 0, 0, dp(this, 2));
-        left.addView(ratio);
+        TextView unitTv = txt(" " + Lang.t("项已记录", "fields", "項目"), 10, DIM);
+        unitTv.setPadding(dp(this, 2), 0, 0, dp(this, 2));
+        left.addView(unitTv);
         hero.addView(left);
 
-        // Right: leak badge + drift badge + Export
+        // Right: objective leak badge + multi-value badge + Export
         TextView leakBdg = pillText(leaks + " " + Lang.t("禁区", "leak", "制限"), 9,
                 leaks > 0 ? RED : MUTE, leaks > 0 ? 0x22E55353 : CARD2,
                 leaks > 0 ? RED : STROKE);
         leakBdg.setTypeface(Typeface.MONOSPACE);
         hero.addView(leakBdg);
 
-        TextView driftBdg = pillText(report.driftCount + " " + Lang.t("漂移", "drift", "ズレ"), 9,
-                report.driftCount > 0 ? AMBER : MUTE,
-                report.driftCount > 0 ? 0x22E5A93B : CARD2,
-                report.driftCount > 0 ? AMBER : STROKE);
-        driftBdg.setTypeface(Typeface.MONOSPACE);
-        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(-2, -2);
-        dlp.leftMargin = dp(this, 5);
-        driftBdg.setLayoutParams(dlp);
-        hero.addView(driftBdg);
+        TextView multiBdg = pillText(report.multiValueCount + " " + Lang.t("多值", "multi", "複数"), 9,
+                report.multiValueCount > 0 ? CYAN : MUTE,
+                report.multiValueCount > 0 ? 0x162EC4B6 : CARD2,
+                report.multiValueCount > 0 ? 0x552EC4B6 : STROKE);
+        multiBdg.setTypeface(Typeface.MONOSPACE);
+        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(-2, -2);
+        mlp.leftMargin = dp(this, 5);
+        multiBdg.setLayoutParams(mlp);
+        hero.addView(multiBdg);
 
         TextView exportBtn = pillText(Lang.t("导出", "Export", "出力"), 9.5f, FG, CARD2, CYAN);
         exportBtn.setTypeface(Typeface.DEFAULT_BOLD);
@@ -1311,12 +1302,12 @@ final class TargetViewPanel extends UiSection {
         elp.leftMargin = dp(this, 6);
         exportBtn.setLayoutParams(elp);
         bindPress(exportBtn);
-        exportBtn.setOnClickListener(v -> exportLedgerMarkdown(report, expected, httpEvents, diagSignals));
+        exportBtn.setOnClickListener(v -> exportLedgerMarkdown(report, httpEvents));
         hero.addView(exportBtn);
 
         host.addView(hero);
 
-        if (report.rows.isEmpty() && httpEvents.isEmpty() && diagSignals.isEmpty()) {
+        if (report.rows.isEmpty() && httpEvents.isEmpty()) {
             host.addView(cardDivider(2, 9));
             TextView tv = txt(Lang.t("暂无上传观测", "No upload observations yet", "観測履歴なし"),
                     10, MUTE);
@@ -1325,99 +1316,61 @@ final class TargetViewPanel extends UiSection {
             return;
         }
 
-        // 3. Separate Abnormal vs Matched vs Unobserved
-        List<PersonaMatchEngine.FieldRow> abnormal = new ArrayList<PersonaMatchEngine.FieldRow>();
-        List<PersonaMatchEngine.FieldRow> matched = new ArrayList<PersonaMatchEngine.FieldRow>();
-        List<PersonaMatchEngine.FieldRow> unobserved = new ArrayList<PersonaMatchEngine.FieldRow>();
+        // 2. Separate Objective Risks (restricted leak / tainted ID) vs Observed Fields
+        List<PersonaMatchEngine.FieldRow> risky = new ArrayList<PersonaMatchEngine.FieldRow>();
+        List<PersonaMatchEngine.FieldRow> recorded = new ArrayList<PersonaMatchEngine.FieldRow>();
         for (PersonaMatchEngine.FieldRow r : report.rows) {
-            if (PersonaMatchEngine.VERDICT_MATCH.equals(r.verdict)) {
-                matched.add(r);
-            } else if (PersonaMatchEngine.VERDICT_UNOBSERVED.equals(r.verdict)) {
-                unobserved.add(r);
+            if (PersonaMatchEngine.VERDICT_RESTRICTED_LEAK.equals(r.verdict)
+                    || PersonaMatchEngine.VERDICT_TAINTED_IDENTITY.equals(r.verdict)) {
+                risky.add(r);
             } else {
-                abnormal.add(r);
+                recorded.add(r);
             }
         }
-        if (!abnormal.isEmpty()) {
-            // Show 3-Column Header only when rows are directly visible above fold
-            LinearLayout hdr = new LinearLayout(this);
-            hdr.setOrientation(LinearLayout.HORIZONTAL);
-            hdr.setPadding(dp(this, 10), 0, dp(this, 10), dp(this, 6));
-            hdr.addView(colText(Lang.t("字段", "Field", "項目"), 9.5f, MUTE, 1.2f, Gravity.START));
-            hdr.addView(colText(Lang.t("当前人设", "Persona", "人設"), 9.5f, MUTE, 0.85f, Gravity.START));
-            hdr.addView(colText(Lang.t("最近已上传", "Uploaded", "送信済"), 9.5f, MUTE, 1.3f, Gravity.END));
-            host.addView(hdr);
-            for (PersonaMatchEngine.FieldRow r : abnormal) {
+        if (!risky.isEmpty()) {
+            host.addView(ledgerColumnHeader());
+            for (PersonaMatchEngine.FieldRow r : risky) {
                 host.addView(ledgerRowView(r));
             }
         }
 
-        // 4. Collapsible Matched Group (CARD2 tile inside big card)
-        if (!matched.isEmpty()) {
+        // 3. Collapsible Observed Fields Group (objective historical data, zero persona coupling)
+        if (!recorded.isEmpty()) {
             LinearLayout toggle = new LinearLayout(this);
             toggle.setOrientation(LinearLayout.HORIZONTAL);
             toggle.setGravity(Gravity.CENTER_VERTICAL);
             toggle.setPadding(dp(this, 11), dp(this, 9), dp(this, 11), dp(this, 9));
-            toggle.setBackground(roundBox(ledgerMatchedOpen ? 0xFF19282C : CARD2,
-                    ledgerMatchedOpen ? CYAN : STROKE, 12));
+            toggle.setBackground(roundBox(ledgerRecordedOpen ? 0xFF19282C : CARD2,
+                    ledgerRecordedOpen ? CYAN : STROKE, 12));
             LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(-1, -2);
-            tlp.topMargin = abnormal.isEmpty() ? 0 : dp(this, 4);
-            tlp.bottomMargin = (ledgerMatchedOpen || !unobserved.isEmpty()) ? dp(this, 6) : 0;
+            tlp.topMargin = risky.isEmpty() ? 0 : dp(this, 4);
+            tlp.bottomMargin = ledgerRecordedOpen ? dp(this, 6) : 0;
             toggle.setLayoutParams(tlp);
 
-            TextView lbl = txt(Lang.t("已一致", "Matched", "一致") + " (" + matched.size() + ")",
-                    10.5f, GREEN);
+            TextView lbl = txt(Lang.t("已记录字段", "Observed fields", "記録済項目")
+                    + " (" + recorded.size() + ")", 10.5f, FG);
             lbl.setTypeface(Typeface.DEFAULT_BOLD);
             lbl.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
             toggle.addView(lbl);
 
             bindPress(toggle);
             toggle.setOnClickListener(v -> {
-                ledgerMatchedOpen = !ledgerMatchedOpen;
+                ledgerRecordedOpen = !ledgerRecordedOpen;
                 rebuild(false);
             });
             host.addView(toggle);
 
-            if (ledgerMatchedOpen) {
-                for (PersonaMatchEngine.FieldRow r : matched) {
+            if (ledgerRecordedOpen) {
+                if (risky.isEmpty()) {
+                    host.addView(ledgerColumnHeader());
+                }
+                for (PersonaMatchEngine.FieldRow r : recorded) {
                     host.addView(ledgerRowView(r));
                 }
             }
         }
 
-        // 4b. Collapsible Unobserved Group (never masquerade unobserved fields as anomalies)
-        if (!unobserved.isEmpty()) {
-            LinearLayout toggle = new LinearLayout(this);
-            toggle.setOrientation(LinearLayout.HORIZONTAL);
-            toggle.setGravity(Gravity.CENTER_VERTICAL);
-            toggle.setPadding(dp(this, 11), dp(this, 9), dp(this, 11), dp(this, 9));
-            toggle.setBackground(roundBox(ledgerUnobservedOpen ? 0xFF19282C : CARD2,
-                    ledgerUnobservedOpen ? CYAN : STROKE, 12));
-            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(-1, -2);
-            tlp.bottomMargin = ledgerUnobservedOpen ? dp(this, 6) : 0;
-            toggle.setLayoutParams(tlp);
-
-            TextView lbl = txt(Lang.t("未观测", "Unobserved", "未観測") + " (" + unobserved.size() + ")",
-                    10.5f, DIM);
-            lbl.setTypeface(Typeface.DEFAULT_BOLD);
-            lbl.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
-            toggle.addView(lbl);
-
-            bindPress(toggle);
-            toggle.setOnClickListener(v -> {
-                ledgerUnobservedOpen = !ledgerUnobservedOpen;
-                rebuild(false);
-            });
-            host.addView(toggle);
-
-            if (ledgerUnobservedOpen) {
-                for (PersonaMatchEngine.FieldRow r : unobserved) {
-                    host.addView(ledgerRowView(r));
-                }
-            }
-        }
-
-        // 4c. Collapsible Target HTTP Response Archive (structured from Sentry breadcrumbs)
+        // 4. Collapsible Target HTTP Response Archive (structured from Sentry breadcrumbs)
         if (!httpEvents.isEmpty()) {
             int httpErrs = 0;
             String latestPop = "";
@@ -1466,60 +1419,16 @@ final class TargetViewPanel extends UiSection {
             }
         }
 
-        // 4d. Collapsible Multi-Dimension Target Staging Diagnostics (Net / Env / Datadog / Resp / Crash)
-        if (!diagSignals.isEmpty()) {
-            boolean diagAlert = false;
-            for (DiagnosticArchiveParser.DimSignal s : diagSignals) {
-                if (diagSignalColor(s) == RED || diagSignalColor(s) == AMBER) {
-                    diagAlert = true;
-                    break;
-                }
-            }
-            LinearLayout toggle = new LinearLayout(this);
-            toggle.setOrientation(LinearLayout.HORIZONTAL);
-            toggle.setGravity(Gravity.CENTER_VERTICAL);
-            toggle.setPadding(dp(this, 11), dp(this, 9), dp(this, 11), dp(this, 9));
-            toggle.setBackground(roundBox(ledgerDiagOpen ? 0xFF19282C : CARD2,
-                    ledgerDiagOpen ? CYAN : (diagAlert ? AMBER : STROKE), 12));
-            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(-1, -2);
-            tlp.topMargin = dp(this, 6);
-            tlp.bottomMargin = ledgerDiagOpen ? dp(this, 6) : 0;
-            toggle.setLayoutParams(tlp);
-
-            TextView lbl = txt(Lang.t("暂存诊断", "Staging Archive", "診断キャッシュ")
-                    + " (" + diagSignals.size() + ")", 10.5f, diagAlert ? AMBER : FG);
-            lbl.setTypeface(Typeface.DEFAULT_BOLD);
-            lbl.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
-            toggle.addView(lbl);
-
-            TextView rPill = pillText(
-                    diagAlert ? Lang.t("有告警", "alert", "警告") : Lang.t("已拆解", "parsed", "解析済"),
-                    9, diagAlert ? AMBER : DIM,
-                    diagAlert ? 0x22E5A93B : CARD, diagAlert ? AMBER : STROKE);
-            rPill.setTypeface(Typeface.MONOSPACE);
-            toggle.addView(rPill);
-
-            bindPress(toggle);
-            toggle.setOnClickListener(v -> {
-                ledgerDiagOpen = !ledgerDiagOpen;
-                rebuild(false);
-            });
-            host.addView(toggle);
-
-            if (ledgerDiagOpen) {
-                for (DiagnosticArchiveParser.DimSignal s : diagSignals) {
-                    host.addView(diagSignalRowView(s));
-                }
-            }
-        }
-
         // 5. Divider + Quiet Footer Action
         host.addView(cardDivider(10, 8));
         LinearLayout footer = new LinearLayout(this);
         footer.setOrientation(LinearLayout.HORIZONTAL);
         footer.setGravity(Gravity.CENTER_VERTICAL);
-        TextView footMeta = txt(report.matchedCount + "/" + report.totalEvaluated
-                + " " + Lang.t("项已对齐", "aligned", "件一致"), 9.5f, DIM);
+        String footText = report.totalEvaluated + " " + Lang.t("项已记录", "observed", "件記録")
+                + (report.multiValueCount > 0
+                        ? " · " + report.multiValueCount + " " + Lang.t("多值", "multi", "複数")
+                        : "");
+        TextView footMeta = txt(footText, 9.5f, DIM);
         footMeta.setTypeface(Typeface.MONOSPACE);
         footMeta.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
         footer.addView(footMeta);
@@ -1532,11 +1441,22 @@ final class TargetViewPanel extends UiSection {
         host.addView(footer);
     }
 
+    private View ledgerColumnHeader() {
+        LinearLayout hdr = new LinearLayout(this);
+        hdr.setOrientation(LinearLayout.HORIZONTAL);
+        hdr.setPadding(dp(this, 10), 0, dp(this, 10), dp(this, 6));
+        hdr.addView(colText(Lang.t("字段", "Field", "項目"), 9.5f, MUTE, 1.15f, Gravity.START));
+        hdr.addView(colText(Lang.t("最近已上传", "Uploaded", "送信済"), 9.5f, MUTE, 1.45f, Gravity.END));
+        return hdr;
+    }
+
     private View ledgerRowView(final PersonaMatchEngine.FieldRow r) {
         final boolean open = r.fieldKey.equals(expandedLedgerRow);
         final String revKey = "ledger:" + r.fieldKey;
         final boolean revealed = REVEALED_IDS.contains(revKey);
-        final int vColor = ledgerVerdictColor(r.verdict);
+        final boolean isRisky = PersonaMatchEngine.VERDICT_RESTRICTED_LEAK.equals(r.verdict)
+                || PersonaMatchEngine.VERDICT_TAINTED_IDENTITY.equals(r.verdict);
+        final int vColor = isRisky ? RED : FG;
 
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -1550,33 +1470,21 @@ final class TargetViewPanel extends UiSection {
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
 
-        // Col 1: field key (explicit right margin prevents collision with Col 2)
+        // Col 1: field key
         TextView kTv = txt(r.fieldKey, 10, FG);
         kTv.setTypeface(Typeface.MONOSPACE);
         kTv.setSingleLine(true);
         kTv.setEllipsize(TextUtils.TruncateAt.MIDDLE);
-        LinearLayout.LayoutParams klp = new LinearLayout.LayoutParams(0, -2, 1.2f);
+        LinearLayout.LayoutParams klp = new LinearLayout.LayoutParams(0, -2, 1.15f);
         klp.rightMargin = dp(this, 8);
         kTv.setLayoutParams(klp);
         top.addView(kTv);
 
-        // Col 2: expected
-        String expStr = r.expectedValue.isEmpty() ? "—"
-                : "reset".equals(r.expectedValue) ? Lang.t("需重置", "reset", "要再生成")
-                : "clean".equals(r.expectedValue) ? Lang.t("洁净", "clean", "正常")
-                : r.expectedValue;
-        TextView eTv = colText(expStr, 9.5f, DIM, 0.85f, Gravity.START);
-        eTv.setTypeface(Typeface.MONOSPACE);
-        LinearLayout.LayoutParams elp = (LinearLayout.LayoutParams) eTv.getLayoutParams();
-        elp.rightMargin = dp(this, 6);
-        eTv.setLayoutParams(elp);
-        top.addView(eTv);
-
-        // Col 3: uploaded value + verdict tag
-        LinearLayout c3 = new LinearLayout(this);
-        c3.setOrientation(LinearLayout.HORIZONTAL);
-        c3.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
-        c3.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1.3f));
+        // Col 2: latest uploaded value + objective risk or multi-value tag
+        LinearLayout c2 = new LinearLayout(this);
+        c2.setOrientation(LinearLayout.HORIZONTAL);
+        c2.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
+        c2.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1.45f));
 
         String shownVal = r.latestValue.isEmpty() ? "—"
                 : (r.isIdentityField && !revealed) ? r.maskedLatestValue : r.latestValue;
@@ -1586,17 +1494,25 @@ final class TargetViewPanel extends UiSection {
         uTv.setEllipsize(TextUtils.TruncateAt.END);
         uTv.setGravity(Gravity.END);
         uTv.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
-        c3.addView(uTv);
+        c2.addView(uTv);
 
         String tag = ledgerVerdictTag(r.verdict);
         if (!tag.isEmpty()) {
-            TextView tTv = pillText(tag, 8, vColor, CARD, vColor);
+            TextView tTv = pillText(tag, 8, RED, 0x22E55353, RED);
             LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(-2, -2);
             tlp.leftMargin = dp(this, 5);
             tTv.setLayoutParams(tlp);
-            c3.addView(tTv);
+            c2.addView(tTv);
+        } else if (r.distinctValueCount > 1) {
+            TextView mvTv = pillText(r.distinctValueCount + Lang.t("值", "v", "値"),
+                    8, CYAN, 0x162EC4B6, 0x552EC4B6);
+            mvTv.setTypeface(Typeface.MONOSPACE);
+            LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(-2, -2);
+            mlp.leftMargin = dp(this, 5);
+            mvTv.setLayoutParams(mlp);
+            c2.addView(mvTv);
         }
-        top.addView(c3);
+        top.addView(c2);
         box.addView(top);
 
         // Expandable Timeline + Full UUID Toggle
@@ -1774,118 +1690,8 @@ final class TargetViewPanel extends UiSection {
         return box;
     }
 
-    private View diagSignalRowView(final DiagnosticArchiveParser.DimSignal s) {
-        final String rowKey = s.category + "|" + s.signalKey;
-        final boolean open = rowKey.equals(expandedDiagKey);
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(this, 10), dp(this, 8), dp(this, 10), dp(this, 8));
-        box.setBackground(roundBox(open ? 0xFF19282C : CARD2, open ? CYAN : STROKE, 11));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.bottomMargin = dp(this, 5);
-        box.setLayoutParams(lp);
-
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-
-        String catTag = diagCatTag(s.category);
-        TextView bdg = pillText(catTag, 8.5f, DIM, CARD, STROKE);
-        bdg.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-2, -2);
-        blp.rightMargin = dp(this, 7);
-        bdg.setLayoutParams(blp);
-        row.addView(bdg);
-
-        TextView kTv = txt(diagSignalLabel(s.signalKey), 10, FG);
-        kTv.setSingleLine(true);
-        kTv.setEllipsize(TextUtils.TruncateAt.END);
-        LinearLayout.LayoutParams klp = new LinearLayout.LayoutParams(0, -2, 1f);
-        klp.rightMargin = dp(this, 6);
-        kTv.setLayoutParams(klp);
-        row.addView(kTv);
-
-        TextView vTv = txt(s.signalValue, 9.5f, diagSignalColor(s));
-        vTv.setTypeface(Typeface.MONOSPACE);
-        vTv.setSingleLine(true);
-        vTv.setEllipsize(TextUtils.TruncateAt.END);
-        vTv.setGravity(Gravity.END);
-        vTv.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1.1f));
-        row.addView(vTv);
-        box.addView(row);
-
-        if (open) {
-            box.addView(cardDivider(7, 6));
-            TextView fullVal = txt(s.signalValue, 9.5f, diagSignalColor(s));
-            fullVal.setTypeface(Typeface.MONOSPACE);
-            box.addView(fullVal);
-            String meta = s.sourceFile + " · ×" + s.seenCount
-                    + (s.lastSeen > 0L ? " · " + new SimpleDateFormat("MM-dd HH:mm", Locale.ROOT)
-                            .format(new Date(s.lastSeen)) : "");
-            TextView mTv = txt(meta, 8.5f, MUTE);
-            mTv.setTypeface(Typeface.MONOSPACE);
-            mTv.setPadding(0, dp(this, 3), 0, 0);
-            box.addView(mTv);
-        }
-
-        bindPress(box);
-        box.setOnClickListener(v -> {
-            expandedDiagKey = open ? null : rowKey;
-            rebuild(false);
-        });
-        return box;
-    }
-
-    private static String diagCatTag(String cat) {
-        if (DiagnosticArchiveParser.CAT_NETWORK.equals(cat)) return "NET";
-        if (DiagnosticArchiveParser.CAT_DATADOG.equals(cat)) return "DD";
-        if (DiagnosticArchiveParser.CAT_RESPONSE.equals(cat)) return "RESP";
-        if (DiagnosticArchiveParser.CAT_CRASH.equals(cat)) return "ERR";
-        return "ENV";
-    }
-
-    private static int diagSignalColor(DiagnosticArchiveParser.DimSignal s) {
-        if ("vpn_active".equals(s.signalKey) || "tls_diverted".equals(s.signalKey)) {
-            return "true".equalsIgnoreCase(s.signalValue) ? RED : GREEN;
-        }
-        if ("pending_envelopes".equals(s.signalKey) || "recent_error".equals(s.signalKey)) {
-            return AMBER;
-        }
-        if ("cf_edge_pop".equals(s.signalKey) || "datadog_locale".equals(s.signalKey)) {
-            return CYAN;
-        }
-        return FG;
-    }
-
-    private static String diagSignalLabel(String key) {
-        if ("vpn_active".equals(key)) return Lang.t("VPN 视角", "VPN visible", "VPN 検知");
-        if ("network_type".equals(key)) return Lang.t("网络类型", "Network type", "回線種別");
-        if ("tls_diverted".equals(key)) return Lang.t("TLS 劫持检测", "TLS diverted", "TLS 介入");
-        if ("cf_edge_pop".equals(key)) return Lang.t("CF 边缘节点", "CF edge POP", "CF エッジ");
-        if ("sign_in_browser".equals(key)) return Lang.t("登录浏览器", "Sign-in browser", "認証ブラウザ");
-        if ("sign_in_custom_tabs".equals(key)) return Lang.t("Custom Tabs", "Custom Tabs", "Custom Tabs");
-        if ("cronet_provider".equals(key)) return Lang.t("Cronet 引擎", "Cronet engine", "Cronet");
-        if ("webview_runtime".equals(key)) return Lang.t("WebView 内核", "WebView", "WebView");
-        if ("play_services_status".equals(key)) return Lang.t("GMS 状态", "GMS status", "GMS 状態");
-        if ("datadog_locale".equals(key)) return Lang.t("Datadog 语言", "Datadog locale", "Datadog 言語");
-        if ("datadog_view".equals(key)) return Lang.t("Datadog 视图", "Datadog view", "Datadog 画面");
-        if ("datadog_rum_counts".equals(key)) return Lang.t("Datadog 计数", "Datadog counts", "Datadog 集計");
-        if ("datadog_service".equals(key)) return Lang.t("Datadog 服务", "Datadog service", "Datadog");
-        if ("bootstrap_features".equals(key)) return Lang.t("Bootstrap 特性", "Bootstrap flags", "Bootstrap");
-        if ("bootstrap_hash".equals(key)) return Lang.t("Bootstrap 哈希", "Bootstrap hash", "Bootstrap");
-        if ("models_cached".equals(key)) return Lang.t("缓存模型数", "Cached models", "モデル数");
-        if ("account_plan_cache".equals(key)) return Lang.t("账号套餐缓存", "Plan cache", "プラン");
-        if ("account_country_cache".equals(key)) return Lang.t("账号国家缓存", "Country cache", "国キャッシュ");
-        if ("statsig_cache_kb".equals(key)) return Lang.t("Statsig 缓存", "Statsig cache", "Statsig");
-        if ("pending_envelopes".equals(key)) return Lang.t("待传异常信封", "Pending envelopes", "未送信エラー");
-        if ("recent_error".equals(key)) return Lang.t("最近异常", "Recent error", "直近エラー");
-        return key;
-    }
-
     private void exportLedgerMarkdown(PersonaMatchEngine.MatchReport report,
-                                      PersonaMatchEngine.PersonaSnapshot expected,
-                                      List<DiagnosticArchiveParser.HttpEvent> httpEvents,
-                                      List<DiagnosticArchiveParser.DimSignal> diagSignals) {
+                                      List<DiagnosticArchiveParser.HttpEvent> httpEvents) {
         try {
             File baseDir = getExternalFilesDir(null);
             if (baseDir == null) {
@@ -1900,8 +1706,9 @@ final class TargetViewPanel extends UiSection {
             String stamp = new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(new Date());
             File out = new File(dir, target.id() + "-u" + userId + "-" + stamp + ".md");
             StringBuilder mdBuf = new StringBuilder(
-                    PersonaMatchEngine.exportMarkdown(report, expected, true));
-            DiagnosticArchiveParser.appendMarkdown(mdBuf, httpEvents, diagSignals);
+                    PersonaMatchEngine.exportObjectiveMarkdown(report, target.id(), userId, true));
+            DiagnosticArchiveParser.appendMarkdown(mdBuf, httpEvents,
+                    java.util.Collections.<DiagnosticArchiveParser.DimSignal>emptyList());
             String md = mdBuf.toString();
             try (FileOutputStream fos = new FileOutputStream(out)) {
                 fos.write(md.getBytes(StandardCharsets.UTF_8));
@@ -1926,7 +1733,6 @@ final class TargetViewPanel extends UiSection {
                     LedgerIngestor.clearAll(this, target.id(), userId);
                     expandedLedgerRow = null;
                     expandedHttpKey = null;
-                    expandedDiagKey = null;
                     rebuild(false);
                 });
     }
@@ -2315,13 +2121,7 @@ final class TargetViewPanel extends UiSection {
                 || PersonaMatchEngine.VERDICT_TAINTED_IDENTITY.equals(verdict)) {
             return RED;
         }
-        if (PersonaMatchEngine.VERDICT_DRIFT.equals(verdict)) {
-            return AMBER;
-        }
-        if (PersonaMatchEngine.VERDICT_UNOBSERVED.equals(verdict)) {
-            return MUTE;
-        }
-        return GREEN;
+        return DIM;
     }
 
     private static String ledgerVerdictTag(String verdict) {
@@ -2330,9 +2130,6 @@ final class TargetViewPanel extends UiSection {
         }
         if (PersonaMatchEngine.VERDICT_TAINTED_IDENTITY.equals(verdict)) {
             return Lang.t("污染", "taint", "汚染");
-        }
-        if (PersonaMatchEngine.VERDICT_DRIFT.equals(verdict)) {
-            return Lang.t("漂移", "drift", "ズレ");
         }
         return "";
     }

@@ -447,8 +447,9 @@ final class PersonaPanel extends UiSection {
         // No persona value is minted up front: an unset AID means "this device's own id", and
         // only an explicit save in the AID dialog turns it into an override.
         String aidOverride = persona.aid(user);
-        String[] customDevice = hasPersona ? persona.customDevice(user) : null;
-        int devIdx = hasPersona ? persona.device(user) % deviceCount() : 0;
+        boolean hasDevOvr = hasPersona && persona.hasDeviceOverride(user);
+        String[] customDevice = hasDevOvr ? persona.customDevice(user) : null;
+        int devIdx = hasDevOvr ? Math.floorMod(persona.device(user), deviceCount()) : 0;
         String[] baseDevice = hasPersona
                 ? (customDevice != null ? customDevice : deviceAt(devIdx)) : null;
         final int saltVer = hasPersona ? persona.saltVersion(user) : PersonaSalt.SALT_V1;
