@@ -24,6 +24,7 @@ public final class HookEntry implements IXposedHookLoadPackage {
             SystemLocationHooks.install(param.classLoader);
             SystemBodyguardHooks.install(param.classLoader);
             SystemAppVisHooks.install(param.classLoader);
+            SystemUpdateLockHooks.install(param.classLoader);
             return;
         }
         TargetSpec spec = TargetRegistry.byPackage(param.packageName);

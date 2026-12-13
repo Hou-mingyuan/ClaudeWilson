@@ -126,6 +126,8 @@ public final class StagingDeltaState {
         } else if (path.endsWith("/global_bootstrap/cache.json")) {
             out.put("growthbook", stamp);
             out.put("bootstrap_cache", stamp);
+        } else if (path.contains("/event_outbox/")) {
+            out.put("event_outbox", stamp);
         } else if (path.endsWith("/app_prefs.xml")) {
             out.put("app_prefs", stamp);
         } else if (path.endsWith("/analytics_state.xml")) {

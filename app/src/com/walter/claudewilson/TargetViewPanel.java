@@ -68,6 +68,7 @@ final class TargetViewPanel extends UiSection {
         void alignRegionByIso(String iso);
         void verifyAndUnlockBodyguard(Runnable onUnlocked,
                                       java.util.function.Consumer<String> onStillUnsafe);
+        void onTargetVersionChanged(boolean cleanReinstall);
     }
 
     private static final String TAB_BODYGUARD = "bodyguard";
@@ -416,11 +417,10 @@ final class TargetViewPanel extends UiSection {
                 } : null));
         host.addView(metrics);
 
-        // 2b. Standalone IP Protection Card (grouped with metric tiles, clearly separate from
-        // the global Bodyguard mode bar at the bottom; hidden while the 8-gate drawer is open
-        // where IP Protection already appears at row 1).
+        // 2b. Standalone IP Protection Card + Version Guard Card
         if (!gatesOpen) {
             host.addView(buildIpGuardCard(mode));
+            host.addView(buildVersionGuardCard());
         }
 
         // 3. Inline Drawer (Baseline / Gates) or Read-Only Incident History (grouped by signal+caller)
@@ -564,6 +564,93 @@ final class TargetViewPanel extends UiSection {
 
         bindPress(row);
         row.setOnClickListener(v -> openIpGuardSheet());
+        return row;
+    }
+
+    private View buildVersionGuardCard() {
+        final com.walter.claudewilson.model.TargetVersionPolicy.LockState lock =
+                TargetVersionStore.readLockState(target);
+        final List<com.walter.claudewilson.model.TargetVersionPolicy.SnapshotMeta> snaps =
+                TargetVersionStore.listSnapshots(target);
+        final Targets.State ts = Targets.state(target);
+        if (ts != null && ts.installed && ts.versionCode > 0L) {
+            TargetVersionStore.ensureDefaultUpdateLock(this, target, () -> {
+                if (panelRoot != null) {
+                    panelRoot.post(() -> rebuild(false));
+                }
+            });
+            TargetVersionStore.maybeAutoBackupNewVersion(this, target, () -> {
+                if (panelRoot != null) {
+                    panelRoot.post(() -> rebuild(false));
+                }
+            });
+        }
+
+        String stText;
+        int dotColor;
+        int stColor;
+        int stFill;
+        int stStroke;
+        if (lock.locked) {
+            boolean drifted = ts != null && ts.installed && ts.versionCode > 0L
+                    && lock.versionCode > 0L && ts.versionCode != lock.versionCode;
+            if (drifted) {
+                String lv = !lock.versionName.isEmpty() ? ("v" + lock.versionName)
+                        : String.valueOf(lock.versionCode);
+                stText = Lang.t("已锁 " + lv + " · 偏移", "Locked " + lv + " · Drift", "固定ズレ");
+                dotColor = AMBER; stColor = AMBER; stFill = 0x1AE5A93B; stStroke = 0x66E5A93B;
+            } else {
+                stText = Lang.t("禁止更新中", "Locked", "更新停止中")
+                        + (snaps.isEmpty() ? "" : " · " + snaps.size() + Lang.t(" 备份", " bk", " 保存"));
+                dotColor = GREEN; stColor = GREEN; stFill = 0x1634D399; stStroke = 0x5934D399;
+            }
+        } else if (!snaps.isEmpty()) {
+            stText = Lang.t(snaps.size() + " 份完整备份",
+                    snaps.size() + " backup" + (snaps.size() > 1 ? "s" : ""),
+                    snaps.size() + " 件保存済");
+            dotColor = CYAN; stColor = CYAN; stFill = 0x162EC4B6; stStroke = 0x592EC4B6;
+        } else {
+            stText = Lang.t("未备份 / 未锁", "Off", "切");
+            dotColor = MUTE; stColor = DIM; stFill = CARD; stStroke = STROKE;
+        }
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(this, 11), dp(this, 9), dp(this, 11), dp(this, 9));
+        row.setBackground(roundBox(CARD2, STROKE, 12));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = dp(this, 6);
+        row.setLayoutParams(lp);
+
+        View dot = new View(this);
+        GradientDrawable dbg = new GradientDrawable();
+        dbg.setShape(GradientDrawable.OVAL);
+        dbg.setColor(dotColor);
+        dot.setBackground(dbg);
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dp(this, 6), dp(this, 6));
+        dlp.rightMargin = dp(this, 8);
+        dot.setLayoutParams(dlp);
+        row.addView(dot);
+
+        TextView title = txt(Lang.t("版本备份与锁定", "Backup & Version Lock", "バックアップ・固定"), 11, FG);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
+        row.addView(title);
+
+        row.addView(pillText(stText, 9, stColor, stFill, stStroke));
+
+        TextView chev = txt(" ›", 13, SAND);
+        row.addView(chev);
+
+        bindPress(row);
+        row.setOnClickListener(v -> VersionGuardSheet.show(this, target, Targets.state(target),
+                cleanReinstall -> {
+                    if (actions != null) {
+                        actions.onTargetVersionChanged(cleanReinstall);
+                    }
+                    rebuild(false);
+                }));
         return row;
     }
 
@@ -2302,14 +2389,28 @@ final class TargetViewPanel extends UiSection {
             case "target.su.packages": return Lang.t("Root 应用包自检", "Root packages check", "Root パッケージ検査");
             case "target.su.properties": return Lang.t("调试属性自检", "Debug props check", "デバッグ属性検査");
             case "target.su.mounts": return Lang.t("系统挂载自检", "System mounts check", "マウント検査");
+            case "target.ime_usb": return Lang.t("输入法与 USB 清洗", "IME allowlist & USB", "IME・USB 洗浄");
+            case "target.hw_ext": return Lang.t("基带 / SKU / 无卡扩展", "Bootloader / SKU / SIM ext", "ベースバンド・SKU 拡張");
             case "system.build_tags": return Lang.t("系统签名标签", "Build tags", "ビルドタグ");
             // Integrity
+            case "integrity.boot":
             case "system.verified_boot": return Lang.t("启动链校验", "Verified boot", "ブート検証");
+            case "integrity.selinux":
             case "system.selinux": return Lang.t("SELinux 状态", "SELinux mode", "SELinux 状態");
+            case "integrity.strongbox":
             case "system.strongbox": return Lang.t("硬件密钥库", "Hardware keystore", "ハードウェア鍵");
-            case "system.play_integrity": return Lang.t("Play 完整性", "Play Integrity", "Play 整合性");
+            case "integrity.attestation": return Lang.t("硬件证明状态", "Key attestation", "ハードウェア証明");
+            case "integrity.keystore_module": return Lang.t("硬件证明重签模块", "Keystore2 attest module", "証明再署名モジュール");
+            case "integrity.play_token":
+            case "system.play_integrity": return Lang.t("Play 完整性令牌", "Play Integrity token", "Play 整合性");
+            case "integrity.client_attestation": return Lang.t("服务端客户端证明", "Client attestation", "クライアント証明");
+            case "integrity.play_store": return Lang.t("Play 商店组件", "Play Store", "Play ストア");
+            case "integrity.gms": return Lang.t("GMS 核心服务", "Google Play Services", "GMS サービス");
+            case "integrity.tls": return Lang.t("系统根证书信任", "Platform TLS roots", "ルート証明書");
+            case "integrity.installer": return Lang.t("应用安装来源", "Install source", "導入元");
             case "system.android_id": return Lang.t("系统 ANDROID_ID", "System ANDROID_ID", "端末 ANDROID_ID");
             case "target.aid": return Lang.t("目标 ANDROID_ID", "Target ANDROID_ID", "対象 ANDROID_ID");
+            case "target.widevine": return Lang.t("Widevine 硬件指纹", "Widevine DRM identity", "Widevine 識別子");
             // Network & Location
             case "location.mode": return Lang.t("系统定位开关", "Location mode", "位置情報モード");
             case "location.provider": return Lang.t("定位来源", "Location provider", "位置プロバイダ");
@@ -2319,6 +2420,7 @@ final class TargetViewPanel extends UiSection {
             case "target.network_view": return Lang.t("目标网络视图", "Target network view", "対象ネット表示");
             case "target.network_addresses": return Lang.t("目标网卡地址", "Target interface IPs", "対象 IP 一覧");
             case "target.ipv6_spoof": return Lang.t("IPv6 伪装前缀", "IPv6 spoof prefix", "IPv6 偽装");
+            case "target.wifi_caps": return Lang.t("Wi-Fi 能力与 WAPI", "Wi-Fi caps & WAPI", "Wi-Fi 能力・WAPI");
             // Identity chain
             case "sdk.statsig.stable": return Lang.t("Statsig 稳定 ID", "Statsig stable ID", "Statsig ID");
             case "sdk.statsig.locale": return Lang.t("Statsig 语言", "Statsig locale", "Statsig 言語");
@@ -2332,6 +2434,7 @@ final class TargetViewPanel extends UiSection {
             case "sdk.sentry.installation": return Lang.t("Sentry 安装 ID", "Sentry install ID", "Sentry 導入 ID");
             case "sdk.sentry.device_tag": return Lang.t("Sentry 设备标签", "Sentry device tag", "Sentry 端末タグ");
             case "sdk.growthbook.unit": return Lang.t("GrowthBook 单元 ID", "GrowthBook unit", "GrowthBook ID");
+            case "sdk.event_outbox": return Lang.t("一方事件外发队列", "First-party event outbox", "イベント送信キュー");
             case "sdk.firebase.fid": return Lang.t("Firebase 安装 ID", "Firebase FID", "Firebase FID");
             case "sdk.bitdrift": return Lang.t("Bitdrift 遥测", "Bitdrift telemetry", "Bitdrift");
             // Account & Session

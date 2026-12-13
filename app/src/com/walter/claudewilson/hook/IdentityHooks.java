@@ -127,6 +127,9 @@ final class IdentityHooks {
         }
         hookAdvertisingId(loader, config);
         hookAppSetId(loader, config, targetPackage);
+        hookMediaDrm(loader, config, targetPackage);
+        hookImeSurface(loader, config);
+        hookUsbManager(loader, config);
         hookInstallReferrer(loader);
     }
 
@@ -317,6 +320,305 @@ final class IdentityHooks {
         } catch (Throwable t) {
             if (HookEntry.debugLog) {
                 XposedBridge.log("ClaudeWilsonHook adid: " + t);
+            }
+        }
+    }
+
+    /**
+     * P0 (Claude v1.261211.19): spoofs Widevine {@code MediaDrm.getPropertyByteArray("deviceUniqueId")}
+     * with a deterministic 32-byte ID derived from {@code androidId + firstInstallTime} (rotates on
+     * persona reset or clean reinstall) and aligns L3/HDCP downgrades caused by unlocked bootloaders
+     * without interfering with actual media playback sessions.
+     */
+    private static void hookMediaDrm(final ClassLoader loader, final HookConfig config,
+                                     final String targetPackage) {
+        if (config.androidId == null || config.androidId.trim().isEmpty()) {
+            return;
+        }
+        final byte[][] cachedDrmId = new byte[1][];
+        final java.util.concurrent.Callable<byte[]> resolver = new java.util.concurrent.Callable<byte[]>() {
+            @Override public byte[] call() {
+                byte[] id = cachedDrmId[0];
+                if (id == null) {
+                    long installTime = 0L;
+                    try {
+                        android.content.Context ctx = HookContext.app(loader);
+                        if (ctx != null && targetPackage != null && !targetPackage.isEmpty()) {
+                            android.content.pm.PackageInfo pi =
+                                    ctx.getPackageManager().getPackageInfo(targetPackage, 0);
+                            if (pi != null && pi.firstInstallTime > 0L) {
+                                installTime = pi.firstInstallTime;
+                            }
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                    id = com.walter.claudewilson.model.PersonaSynth.widevineDeviceUniqueId(
+                            config.androidId, installTime);
+                    cachedDrmId[0] = id;
+                }
+                return id;
+            }
+        };
+        try {
+            Class<?> drm = XposedHelpers.findClassIfExists("android.media.MediaDrm", loader);
+            if (drm == null) {
+                return;
+            }
+            XposedBridge.hookAllMethods(drm, "getPropertyByteArray",
+                    new XC_MethodHook(XC_MethodHook.PRIORITY_HIGHEST) {
+                @Override protected void beforeHookedMethod(MethodHookParam param) {
+                    if (param.args != null && param.args.length >= 1
+                            && "deviceUniqueId".equalsIgnoreCase(String.valueOf(param.args[0]))) {
+                        try {
+                            byte[] spoof = resolver.call();
+                            if (spoof != null && spoof.length > 0) {
+                                param.setResult(spoof.clone());
+                            }
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                }
+            });
+            XposedBridge.hookAllMethods(drm, "getPropertyString",
+                    new XC_MethodHook(XC_MethodHook.PRIORITY_HIGHEST) {
+                @Override protected void afterHookedMethod(MethodHookParam param) {
+                    if (param.args != null && param.args.length >= 1
+                            && "securityLevel".equalsIgnoreCase(String.valueOf(param.args[0]))) {
+                        Object res = param.getResult();
+                        String cur = res instanceof String ? ((String) res).trim() : "";
+                        if (cur.isEmpty() || "L3".equalsIgnoreCase(cur)) {
+                            param.setResult("L1");
+                        }
+                    }
+                }
+            });
+            XposedBridge.hookAllMethods(drm, "getMaxHdcpLevel",
+                    new XC_MethodHook(XC_MethodHook.PRIORITY_HIGHEST) {
+                @Override protected void afterHookedMethod(MethodHookParam param) {
+                    Object res = param.getResult();
+                    if (res instanceof Integer && ((Integer) res).intValue() <= 1) {
+                        // MediaDrm.HDCP_V2_3 = 6 (standard L1 flagship maximum HDCP capability).
+                        param.setResult(Integer.valueOf(6));
+                    }
+                }
+            });
+        } catch (Throwable t) {
+            if (HookEntry.debugLog) {
+                XposedBridge.log("ClaudeWilsonHook drm: " + t);
+            }
+        }
+    }
+
+    /**
+     * P1 (Claude v1.261211.19): allowlist + synthetic fallback across all 6 IME query surfaces
+     * ({@code getEnabledInputMethodList}, {@code getInputMethodList},
+     * {@code getEnabledInputMethodSubtypeList}, {@code getCurrentInputMethodSubtype}, and
+     * {@code Settings.Secure} {@code enabled_input_methods}/{@code default_input_method}).
+     * Never relies on an exhaustive blacklist of third-party/domestic IME packages, never returns
+     * empty lists, and never interferes with real keyboard rendering/input.
+     */
+    private static void hookImeSurface(ClassLoader loader, final HookConfig config) {
+        final String iso = config.countryCodeHint != null && config.countryCodeHint.matches("[A-Za-z]{2}")
+                ? config.countryCodeHint
+                : (config.simCountryIso != null && config.simCountryIso.matches("[A-Za-z]{2}")
+                ? config.simCountryIso : "");
+        if (!com.walter.claudewilson.model.PersonaSynth.isOverseasPersona(iso, config.locale)) {
+            return;
+        }
+        final String spoofBrand = config.build != null && config.build.get("BRAND") != null
+                ? config.build.get("BRAND") : "";
+        final String[] canonLoc = com.walter.claudewilson.model.PersonaSynth
+                .canonicalImeLocale(config.locale, iso);
+        final android.view.inputmethod.InputMethodSubtype syntheticSubtype =
+                buildSyntheticImeSubtype(canonLoc[0], canonLoc[1]);
+        final android.view.inputmethod.InputMethodInfo syntheticInfo =
+                buildSyntheticImeInfo(spoofBrand, syntheticSubtype);
+
+        try {
+            Class<?> imm = XposedHelpers.findClassIfExists(
+                    "android.view.inputmethod.InputMethodManager", loader);
+            if (imm != null) {
+                XC_MethodHook imeListHook = new XC_MethodHook(XC_MethodHook.PRIORITY_HIGHEST) {
+                    @Override protected void afterHookedMethod(MethodHookParam param) {
+                        Object res = param.getResult();
+                        if (!(res instanceof java.util.List<?>)) {
+                            return;
+                        }
+                        java.util.List<?> list = (java.util.List<?>) res;
+                        java.util.List<Object> kept = new java.util.ArrayList<Object>(
+                                Math.max(1, list.size()));
+                        for (int i = 0; i < list.size(); i++) {
+                            Object item = list.get(i);
+                            String pkg = extractPackageName(item);
+                            if (com.walter.claudewilson.model.PersonaSynth.isImePackageAllowed(
+                                    pkg, iso, config.locale)) {
+                                kept.add(item);
+                            }
+                        }
+                        if (kept.isEmpty() && syntheticInfo != null) {
+                            kept.add(syntheticInfo);
+                        }
+                        param.setResult(kept);
+                    }
+                };
+                XposedBridge.hookAllMethods(imm, "getEnabledInputMethodList", imeListHook);
+                XposedBridge.hookAllMethods(imm, "getInputMethodList", imeListHook);
+
+                XposedBridge.hookAllMethods(imm, "getEnabledInputMethodSubtypeList",
+                        new XC_MethodHook(XC_MethodHook.PRIORITY_HIGHEST) {
+                    @Override protected void afterHookedMethod(MethodHookParam param) {
+                        Object res = param.getResult();
+                        if (!(res instanceof java.util.List<?>)) {
+                            return;
+                        }
+                        java.util.List<?> list = (java.util.List<?>) res;
+                        java.util.List<Object> kept = new java.util.ArrayList<Object>(
+                                Math.max(1, list.size()));
+                        for (int i = 0; i < list.size(); i++) {
+                            Object item = list.get(i);
+                            if (item instanceof android.view.inputmethod.InputMethodSubtype) {
+                                android.view.inputmethod.InputMethodSubtype sub =
+                                        (android.view.inputmethod.InputMethodSubtype) item;
+                                String loc = "";
+                                String tag = "";
+                                try { loc = sub.getLocale(); } catch (Throwable ignored) {}
+                                try { tag = sub.getLanguageTag(); } catch (Throwable ignored) {}
+                                if (com.walter.claudewilson.model.PersonaSynth.isImeSubtypeAllowed(
+                                        loc, tag, config.locale, iso)) {
+                                    kept.add(item);
+                                }
+                            } else {
+                                kept.add(item);
+                            }
+                        }
+                        if (kept.isEmpty() && syntheticSubtype != null) {
+                            kept.add(syntheticSubtype);
+                        }
+                        param.setResult(kept);
+                    }
+                });
+
+                XposedBridge.hookAllMethods(imm, "getCurrentInputMethodSubtype",
+                        new XC_MethodHook(XC_MethodHook.PRIORITY_HIGHEST) {
+                    @Override protected void afterHookedMethod(MethodHookParam param) {
+                        Object res = param.getResult();
+                        if (res instanceof android.view.inputmethod.InputMethodSubtype) {
+                            android.view.inputmethod.InputMethodSubtype sub =
+                                    (android.view.inputmethod.InputMethodSubtype) res;
+                            String loc = "";
+                            String tag = "";
+                            try { loc = sub.getLocale(); } catch (Throwable ignored) {}
+                            try { tag = sub.getLanguageTag(); } catch (Throwable ignored) {}
+                            if (!com.walter.claudewilson.model.PersonaSynth.isImeSubtypeAllowed(
+                                    loc, tag, config.locale, iso) && syntheticSubtype != null) {
+                                param.setResult(syntheticSubtype);
+                            }
+                        } else if (res == null && syntheticSubtype != null) {
+                            param.setResult(syntheticSubtype);
+                        }
+                    }
+                });
+            }
+        } catch (Throwable t) {
+            if (HookEntry.debugLog) {
+                XposedBridge.log("ClaudeWilsonHook ime-surface: " + t);
+            }
+        }
+
+        try {
+            Class<?> secure = XposedHelpers.findClassIfExists(
+                    "android.provider.Settings$Secure", loader);
+            if (secure != null) {
+                XC_MethodHook secureImeHook = new XC_MethodHook(XC_MethodHook.PRIORITY_HIGHEST) {
+                    @Override protected void afterHookedMethod(MethodHookParam param) {
+                        if (param.args == null || param.args.length < 2 || param.args[1] == null) {
+                            return;
+                        }
+                        String key = String.valueOf(param.args[1]);
+                        if ("enabled_input_methods".equals(key)) {
+                            Object res = param.getResult();
+                            String raw = res instanceof String ? (String) res : "";
+                            param.setResult(com.walter.claudewilson.model.PersonaSynth
+                                    .sanitizeSecureEnabledImes(raw, spoofBrand, iso, config.locale));
+                        } else if ("default_input_method".equals(key)) {
+                            Object res = param.getResult();
+                            String raw = res instanceof String ? (String) res : "";
+                            param.setResult(com.walter.claudewilson.model.PersonaSynth
+                                    .sanitizeSecureDefaultIme(raw, spoofBrand, iso, config.locale));
+                        }
+                    }
+                };
+                XposedBridge.hookAllMethods(secure, "getString", secureImeHook);
+                XposedBridge.hookAllMethods(secure, "getStringForUser", secureImeHook);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    static android.view.inputmethod.InputMethodSubtype buildSyntheticImeSubtype(
+            String underscoreLocale, String langTag) {
+        try {
+            android.view.inputmethod.InputMethodSubtype.InputMethodSubtypeBuilder b =
+                    new android.view.inputmethod.InputMethodSubtype.InputMethodSubtypeBuilder();
+            b.setSubtypeId(underscoreLocale != null ? underscoreLocale.hashCode() : 1);
+            b.setSubtypeLocale(underscoreLocale != null ? underscoreLocale : "en_US");
+            if (HookContext.HOST_SDK_INT >= 24 && langTag != null && !langTag.isEmpty()) {
+                b.setLanguageTag(langTag);
+            }
+            b.setSubtypeMode("keyboard");
+            b.setIsAsciiCapable(true);
+            return b.build();
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    static android.view.inputmethod.InputMethodInfo buildSyntheticImeInfo(
+            String spoofBrand, android.view.inputmethod.InputMethodSubtype subtype) {
+        try {
+            String[] comp = com.walter.claudewilson.model.PersonaSynth
+                    .canonicalImeComponent(spoofBrand);
+            String label = comp[0].contains("samsung") ? "Samsung Keyboard" : "Gboard";
+            android.view.inputmethod.InputMethodInfo info =
+                    new android.view.inputmethod.InputMethodInfo(comp[0], comp[1], label, "");
+            if (info.getServiceInfo() != null && info.getServiceInfo().applicationInfo != null) {
+                info.getServiceInfo().applicationInfo.flags |=
+                        android.content.pm.ApplicationInfo.FLAG_SYSTEM;
+            }
+            return info;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    /**
+     * P1 (Claude v1.261211.19): hides attached USB peripherals/ADB host interfaces from
+     * {@code UsbManager.getDeviceList()} and {@code getAccessoryList()}.
+     */
+    private static void hookUsbManager(ClassLoader loader, HookConfig config) {
+        if (!config.appVisHideDev && (config.androidId == null || config.androidId.trim().isEmpty())) {
+            return;
+        }
+        try {
+            Class<?> usb = XposedHelpers.findClassIfExists("android.hardware.usb.UsbManager", loader);
+            if (usb == null) {
+                return;
+            }
+            XposedBridge.hookAllMethods(usb, "getDeviceList",
+                    new XC_MethodHook(XC_MethodHook.PRIORITY_HIGHEST) {
+                @Override protected void afterHookedMethod(MethodHookParam param) {
+                    param.setResult(new java.util.HashMap<String, Object>());
+                }
+            });
+            XposedBridge.hookAllMethods(usb, "getAccessoryList",
+                    new XC_MethodHook(XC_MethodHook.PRIORITY_HIGHEST) {
+                @Override protected void afterHookedMethod(MethodHookParam param) {
+                    param.setResult(null);
+                }
+            });
+        } catch (Throwable t) {
+            if (HookEntry.debugLog) {
+                XposedBridge.log("ClaudeWilsonHook usb: " + t);
             }
         }
     }
@@ -966,12 +1268,13 @@ final class IdentityHooks {
             final android.os.LocaleList locales) {
         try {
             Class<?> localeList = XposedHelpers.findClass("android.os.LocaleList", loader);
-            XposedBridge.hookAllMethods(localeList, "getDefault",
-                    new XC_MethodHook(XC_MethodHook.PRIORITY_HIGHEST) {
-                        @Override protected void afterHookedMethod(MethodHookParam param) {
-                            param.setResult(locales);
-                        }
-                    });
+            XC_MethodHook defaultLocalesHook = new XC_MethodHook(XC_MethodHook.PRIORITY_HIGHEST) {
+                @Override protected void afterHookedMethod(MethodHookParam param) {
+                    param.setResult(locales);
+                }
+            };
+            XposedBridge.hookAllMethods(localeList, "getDefault", defaultLocalesHook);
+            XposedBridge.hookAllMethods(localeList, "getAdjustedDefault", defaultLocalesHook);
         } catch (Throwable t) {
             XposedBridge.log("ClaudeWilsonHook locale-list: " + t);
         }

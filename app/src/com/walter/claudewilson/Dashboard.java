@@ -602,7 +602,9 @@ final class Dashboard extends UiSection {
                         playCountry != null && !playCountry.startsWith("err") ? playCountry : "",
                         guardBlocksNoPersona,
                         personaPanel != null ? personaPanel.nativeSimIso() : "",
-                        personaPanel != null ? personaPanel.nativeRestrictedEnv() : "");
+                        personaPanel != null ? personaPanel.nativeRestrictedEnv() : "",
+                        personaPanel != null && personaPanel.domesticHostUnspoofed(),
+                        personaPanel != null ? personaPanel.hostModelLabel() : "");
         com.walter.claudewilson.model.PreflightVerdict verdict =
                 com.walter.claudewilson.model.PreflightVerdict.evaluate(input);
 
@@ -630,6 +632,10 @@ final class Dashboard extends UiSection {
 
             @Override public void probeNetwork() {
                 if (network != null) network.autoProbe();
+            }
+
+            @Override public void spoofDevice() {
+                if (personaPanel != null) personaPanel.openDeviceSheet();
             }
         }).render(verdict, target.displayName(), regionLabel, applyBusy);
     }
@@ -1073,6 +1079,14 @@ final class Dashboard extends UiSection {
                     }
                 }, "bg-verify-unlock").start();
             }
+
+            @Override public void onTargetVersionChanged(boolean cleanReinstall) {
+                if (cleanReinstall && personaPanel != null) {
+                    personaPanel.rotateIdentityForAccountSwitch(() -> startScan(false));
+                } else {
+                    startScan(false);
+                }
+            }
         }).render(riskModel);
     }
 
@@ -1462,9 +1476,34 @@ final class Dashboard extends UiSection {
             dialog.dismiss();
         });
 
+        TextView verGuardBtn = txt(Lang.t("版本锁定 / 回退", "Lock / Rollback", "固定 / 復元"),
+                11, GREEN);
+        verGuardBtn.setGravity(Gravity.CENTER);
+        verGuardBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        GradientDrawable vgBg = new GradientDrawable();
+        vgBg.setColor(0x1634D399);
+        vgBg.setCornerRadius(dp(this, 22));
+        vgBg.setStroke(dp(this, 1), 0x5934D399);
+        verGuardBtn.setBackground(vgBg);
+        verGuardBtn.setPadding(0, dp(this, 9), 0, dp(this, 9));
+        LinearLayout.LayoutParams vglp = new LinearLayout.LayoutParams(-1, -2);
+        vglp.topMargin = dp(this, 10);
+        verGuardBtn.setLayoutParams(vglp);
+        verGuardBtn.setOnClickListener(v -> {
+            dialog.dismiss();
+            VersionGuardSheet.show(Dashboard.this, spec, state, cleanReinstall -> {
+                if (cleanReinstall && personaPanel != null) {
+                    personaPanel.rotateIdentityForAccountSwitch(() -> startScan(false));
+                } else {
+                    startScan(false);
+                }
+            });
+        });
+
         buttons.addView(close);
         buttons.addView(copy);
         box.addView(buttons);
+        box.addView(verGuardBtn);
 
         dialog.setContentView(box);
         android.view.Window window = dialog.getWindow();

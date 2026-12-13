@@ -1,39 +1,26 @@
 {
   "schema_version": 1,
   "target_id": "claude",
-  "captured_at": "2026-12-12T16:14:08+11:00",
+  "captured_at": "2026-12-13T22:11:50+11:00",
   "meta": {
     "package": "com.anthropic.claude",
-    "version_code": 26121019,
-    "version_name": "1.261210.19",
+    "version_code": 26121119,
+    "version_name": "1.261211.19",
     "min_sdk": 32,
     "target_sdk": 37,
     "compile_sdk": 37,
     "apk_hashes": {
-      "base.apk": "4976abad255d56ae67c0b257d3d6790026d2133fcc9dbed35c95e955f5a5773a",
-      "split_config.arm64_v8a.apk": "41e2fd63d2466400b68e66b1b304489deaa2e120c2f1b50a337089f58c044852",
-      "split_config.es.apk": "df159166aff84badd0eca43d9990d9e1d6e6e23569db189dd6316169cd4c37ab",
-      "split_config.fil.apk": "eb202a104b0b9300120d523ed80044b969b34ff5f040ed17cd2c3f834da2ee9c",
-      "split_config.fr.apk": "1138c124194ece72f1d4eb52b9c0cb0aa69f37ef8f07cff2d4b5855803354881",
-      "split_config.hi.apk": "fde808fea1a093ab9681f1b5d947ecc06c85cea0478cfda67269ea6ef6168bb7",
-      "split_config.in.apk": "c5da111c542bf41ec76895d21b70aefa3d4ee8b5d28de1292178793dfa9911b3",
-      "split_config.ja.apk": "59cecaff45eae24ec7a0087b527aa73ac534e450ece69cfc85336f308a2d32fa",
-      "split_config.ko.apk": "a29d6b4e5e5e9f29838b4380c85952f0757537a00db5717b9e727918922a2fae",
-      "split_config.nl.apk": "7c110b5dd919f132b776eba790141c64a15b939cf1ea0b4026597728ef92a758",
-      "split_config.pt.apk": "d4adb7df27e66562aa0621946ab7176e92c69baded1f60aeda651010013bf9e6",
-      "split_config.th.apk": "0c2fdd5784652c67c7dc5aeb6fe18e6e999dc4f5454e3a587b5acc77c4883cd3",
-      "split_config.tl.apk": "f4b5f28965021ef874121570290c7fabcb90626f54e69816297dfe7e8c67692d",
-      "split_config.vi.apk": "f2ea277d50e715b874759ec547d88043e17c39f736d59d063bcdb0153c6d5778",
-      "split_config.xxhdpi.apk": "cf143e63fc466ebaa59cfb37322f35538c212b0d8c403e5dcb80b30c26c2e7bf",
-      "split_config.zh.apk": "8ebbec8863b4f4cc17d60a9a83dc0e4b78c5ac6b3c97564b9318f1e5cfa3641d"
+      "base.apk": "12984a7dc9c382b7ed7e82e1bde0f819cbdb7d5b0ca33a94ba52d8e50f216cf6",
+      "split_config.arm64_v8a.apk": "592c1a027ecad56cc09880d4bf57bed10948c70830d07b674807ef250ecb0719"
     },
-    "apk_set_sha256": "4721cf9a803d5c98f3258313551885a4654b1f5e48f16e088518d4f74caea0b9"
+    "apk_set_sha256": "0437569be921ea896496e05fc3f7c021f74710d20cbb45a9a11f9d2490e8050b"
   },
   "manifest": {
     "permissions": [
       "android.permission.ACCESS_COARSE_LOCATION",
       "android.permission.ACCESS_FINE_LOCATION",
       "android.permission.ACCESS_NETWORK_STATE",
+      "android.permission.ACCESS_WIFI_STATE",
       "android.permission.CHANGE_NETWORK_STATE",
       "android.permission.DETECT_SCREEN_CAPTURE",
       "android.permission.DETECT_SCREEN_RECORDING",
@@ -42,12 +29,14 @@
       "android.permission.FOREGROUND_SERVICE_MICROPHONE",
       "android.permission.HIDE_OVERLAY_WINDOWS",
       "android.permission.INTERNET",
+      "android.permission.MANAGE_OWN_CALLS",
       "android.permission.MODIFY_AUDIO_SETTINGS",
       "android.permission.POST_NOTIFICATIONS",
       "android.permission.READ_CALENDAR",
       "android.permission.RECEIVE_BOOT_COMPLETED",
       "android.permission.RECORD_AUDIO",
       "android.permission.REQUEST_PASSWORD_COMPLEXITY",
+      "android.permission.RUN_USER_INITIATED_JOBS",
       "android.permission.USE_BIOMETRIC",
       "android.permission.USE_PINNED_WINDOWING_LAYER",
       "android.permission.VIBRATE",
@@ -120,7 +109,7 @@
       "com.google.android.tethering",
       "com.onepassword.android"
     ],
-    "component_count": 96
+    "component_count": 98
   },
   "dex": {
     "dex_count": 7,
@@ -151,12 +140,17 @@
       "api:Landroid/hardware/SensorManager;->getSensorList",
       "api:Landroid/hardware/SensorManager;->registerListener",
       "api:Landroid/hardware/SensorManager;->unregisterListener",
+      "api:Landroid/hardware/usb/UsbManager;->getAccessoryList",
+      "api:Landroid/hardware/usb/UsbManager;->getDeviceList",
       "api:Landroid/location/Location;->getLatitude",
       "api:Landroid/location/Location;->getLongitude",
       "api:Landroid/location/Location;->isFromMockProvider",
       "api:Landroid/location/Location;->isMock",
       "api:Landroid/location/LocationManager;->isLocationEnabled",
       "api:Landroid/location/LocationManager;->isProviderEnabled",
+      "api:Landroid/media/MediaDrm;->getConnectedHdcpLevel",
+      "api:Landroid/media/MediaDrm;->getMaxHdcpLevel",
+      "api:Landroid/media/MediaDrm;->getPropertyByteArray",
       "api:Landroid/media/MediaDrm;->getPropertyString",
       "api:Landroid/net/ConnectivityManager;->getActiveNetwork",
       "api:Landroid/net/ConnectivityManager;->getAllNetworks",
@@ -176,6 +170,21 @@
       "api:Landroid/net/wifi/WifiInfo;->getRssi",
       "api:Landroid/net/wifi/WifiInfo;->getWifiStandard",
       "api:Landroid/net/wifi/WifiManager;->createWifiLock",
+      "api:Landroid/net/wifi/WifiManager;->is5GHzBandSupported",
+      "api:Landroid/net/wifi/WifiManager;->is60GHzBandSupported",
+      "api:Landroid/net/wifi/WifiManager;->is6GHzBandSupported",
+      "api:Landroid/net/wifi/WifiManager;->isEasyConnectSupported",
+      "api:Landroid/net/wifi/WifiManager;->isEnhancedOpenSupported",
+      "api:Landroid/net/wifi/WifiManager;->isEnhancedPowerReportingSupported",
+      "api:Landroid/net/wifi/WifiManager;->isP2pSupported",
+      "api:Landroid/net/wifi/WifiManager;->isPreferredNetworkOffloadSupported",
+      "api:Landroid/net/wifi/WifiManager;->isStaApConcurrencySupported",
+      "api:Landroid/net/wifi/WifiManager;->isTdlsSupported",
+      "api:Landroid/net/wifi/WifiManager;->isWapiSupported",
+      "api:Landroid/net/wifi/WifiManager;->isWifiEnabled",
+      "api:Landroid/net/wifi/WifiManager;->isWifiStandardSupported",
+      "api:Landroid/net/wifi/WifiManager;->isWpa3SaeSupported",
+      "api:Landroid/net/wifi/WifiManager;->isWpa3SuiteBSupported",
       "api:Landroid/os/Build$VERSION;->CODENAME",
       "api:Landroid/os/Build$VERSION;->INCREMENTAL",
       "api:Landroid/os/Build$VERSION;->MEDIA_PERFORMANCE_CLASS",
@@ -228,7 +237,10 @@
       "api:Landroid/provider/Settings$System;->getInt",
       "api:Landroid/provider/Settings$System;->getString",
       "api:Landroid/security/keystore/KeyGenParameterSpec$Builder;->setAttestationChallenge",
+      "api:Landroid/security/keystore/KeyGenParameterSpec$Builder;->setDevicePropertiesAttestationIncluded",
       "api:Landroid/security/keystore/KeyGenParameterSpec$Builder;->setIsStrongBoxBacked",
+      "api:Landroid/security/keystore/KeyInfo;->getSecurityLevel",
+      "api:Landroid/security/keystore/KeyInfo;->isInsideSecureHardware",
       "api:Landroid/system/Os;->access",
       "api:Landroid/system/Os;->lstat",
       "api:Landroid/system/Os;->open",
@@ -264,6 +276,11 @@
       "api:Landroid/telephony/TelephonyManager;->isVoiceCapable",
       "api:Landroid/telephony/TelephonyManager;->registerTelephonyCallback",
       "api:Landroid/telephony/TelephonyManager;->unregisterTelephonyCallback",
+      "api:Landroid/view/inputmethod/InputMethodInfo;->getServiceInfo",
+      "api:Landroid/view/inputmethod/InputMethodManager;->getCurrentInputMethodSubtype",
+      "api:Landroid/view/inputmethod/InputMethodManager;->getEnabledInputMethodList",
+      "api:Landroid/view/inputmethod/InputMethodManager;->getEnabledInputMethodSubtypeList",
+      "api:Landroid/view/textservice/TextServicesManager;->isSpellCheckerEnabled",
       "api:Ljava/net/NetworkInterface;->getByName",
       "api:Ljava/net/NetworkInterface;->getInetAddresses",
       "api:Ljava/net/NetworkInterface;->getInterfaceAddresses",
@@ -320,7 +337,7 @@
         "class_count": 2
       },
       "sentry": {
-        "class_count": 597
+        "class_count": 591
       }
     },
     "meta_inf_versions": {}
@@ -355,7 +372,7 @@
         "paths": []
       },
       "libanthropic_apm_rust.so": {
-        "size": 86032,
+        "size": 89368,
         "imports": [],
         "props": [],
         "paths": []
@@ -367,7 +384,7 @@
         "paths": []
       },
       "libanthropic_opus_rust.so": {
-        "size": 129512,
+        "size": 132560,
         "imports": [],
         "props": [],
         "paths": []
@@ -381,7 +398,7 @@
         "paths": []
       },
       "librust_services.so": {
-        "size": 566648,
+        "size": 571424,
         "imports": [],
         "props": [],
         "paths": []
@@ -437,7 +454,7 @@
         "paths": []
       },
       "libvoice_io_rust.so": {
-        "size": 64880,
+        "size": 69072,
         "imports": [
           "__system_property_get",
           "syscall"
@@ -451,7 +468,7 @@
         "paths": []
       },
       "libvoiceclient.so": {
-        "size": 1206904,
+        "size": 1219768,
         "imports": [
           "__system_property_get",
           "syscall"
@@ -462,7 +479,7 @@
         "paths": []
       },
       "libvoiceclient_rust.so": {
-        "size": 785720,
+        "size": 782136,
         "imports": [
           "__system_property_get",
           "syscall"
@@ -534,12 +551,17 @@
     "api:Landroid/hardware/SensorManager;->getSensorList",
     "api:Landroid/hardware/SensorManager;->registerListener",
     "api:Landroid/hardware/SensorManager;->unregisterListener",
+    "api:Landroid/hardware/usb/UsbManager;->getAccessoryList",
+    "api:Landroid/hardware/usb/UsbManager;->getDeviceList",
     "api:Landroid/location/Location;->getLatitude",
     "api:Landroid/location/Location;->getLongitude",
     "api:Landroid/location/Location;->isFromMockProvider",
     "api:Landroid/location/Location;->isMock",
     "api:Landroid/location/LocationManager;->isLocationEnabled",
     "api:Landroid/location/LocationManager;->isProviderEnabled",
+    "api:Landroid/media/MediaDrm;->getConnectedHdcpLevel",
+    "api:Landroid/media/MediaDrm;->getMaxHdcpLevel",
+    "api:Landroid/media/MediaDrm;->getPropertyByteArray",
     "api:Landroid/media/MediaDrm;->getPropertyString",
     "api:Landroid/net/ConnectivityManager;->getActiveNetwork",
     "api:Landroid/net/ConnectivityManager;->getAllNetworks",
@@ -559,6 +581,21 @@
     "api:Landroid/net/wifi/WifiInfo;->getRssi",
     "api:Landroid/net/wifi/WifiInfo;->getWifiStandard",
     "api:Landroid/net/wifi/WifiManager;->createWifiLock",
+    "api:Landroid/net/wifi/WifiManager;->is5GHzBandSupported",
+    "api:Landroid/net/wifi/WifiManager;->is60GHzBandSupported",
+    "api:Landroid/net/wifi/WifiManager;->is6GHzBandSupported",
+    "api:Landroid/net/wifi/WifiManager;->isEasyConnectSupported",
+    "api:Landroid/net/wifi/WifiManager;->isEnhancedOpenSupported",
+    "api:Landroid/net/wifi/WifiManager;->isEnhancedPowerReportingSupported",
+    "api:Landroid/net/wifi/WifiManager;->isP2pSupported",
+    "api:Landroid/net/wifi/WifiManager;->isPreferredNetworkOffloadSupported",
+    "api:Landroid/net/wifi/WifiManager;->isStaApConcurrencySupported",
+    "api:Landroid/net/wifi/WifiManager;->isTdlsSupported",
+    "api:Landroid/net/wifi/WifiManager;->isWapiSupported",
+    "api:Landroid/net/wifi/WifiManager;->isWifiEnabled",
+    "api:Landroid/net/wifi/WifiManager;->isWifiStandardSupported",
+    "api:Landroid/net/wifi/WifiManager;->isWpa3SaeSupported",
+    "api:Landroid/net/wifi/WifiManager;->isWpa3SuiteBSupported",
     "api:Landroid/os/Build$VERSION;->CODENAME",
     "api:Landroid/os/Build$VERSION;->INCREMENTAL",
     "api:Landroid/os/Build$VERSION;->MEDIA_PERFORMANCE_CLASS",
@@ -611,7 +648,10 @@
     "api:Landroid/provider/Settings$System;->getInt",
     "api:Landroid/provider/Settings$System;->getString",
     "api:Landroid/security/keystore/KeyGenParameterSpec$Builder;->setAttestationChallenge",
+    "api:Landroid/security/keystore/KeyGenParameterSpec$Builder;->setDevicePropertiesAttestationIncluded",
     "api:Landroid/security/keystore/KeyGenParameterSpec$Builder;->setIsStrongBoxBacked",
+    "api:Landroid/security/keystore/KeyInfo;->getSecurityLevel",
+    "api:Landroid/security/keystore/KeyInfo;->isInsideSecureHardware",
     "api:Landroid/system/Os;->access",
     "api:Landroid/system/Os;->lstat",
     "api:Landroid/system/Os;->open",
@@ -647,6 +687,11 @@
     "api:Landroid/telephony/TelephonyManager;->isVoiceCapable",
     "api:Landroid/telephony/TelephonyManager;->registerTelephonyCallback",
     "api:Landroid/telephony/TelephonyManager;->unregisterTelephonyCallback",
+    "api:Landroid/view/inputmethod/InputMethodInfo;->getServiceInfo",
+    "api:Landroid/view/inputmethod/InputMethodManager;->getCurrentInputMethodSubtype",
+    "api:Landroid/view/inputmethod/InputMethodManager;->getEnabledInputMethodList",
+    "api:Landroid/view/inputmethod/InputMethodManager;->getEnabledInputMethodSubtypeList",
+    "api:Landroid/view/textservice/TextServicesManager;->isSpellCheckerEnabled",
     "api:Ljava/net/NetworkInterface;->getByName",
     "api:Ljava/net/NetworkInterface;->getInetAddresses",
     "api:Ljava/net/NetworkInterface;->getInterfaceAddresses",
@@ -676,6 +721,7 @@
     "perm:android.permission.ACCESS_COARSE_LOCATION",
     "perm:android.permission.ACCESS_FINE_LOCATION",
     "perm:android.permission.ACCESS_NETWORK_STATE",
+    "perm:android.permission.ACCESS_WIFI_STATE",
     "perm:android.permission.CHANGE_NETWORK_STATE",
     "perm:android.permission.DETECT_SCREEN_CAPTURE",
     "perm:android.permission.DETECT_SCREEN_RECORDING",
@@ -684,12 +730,14 @@
     "perm:android.permission.FOREGROUND_SERVICE_MICROPHONE",
     "perm:android.permission.HIDE_OVERLAY_WINDOWS",
     "perm:android.permission.INTERNET",
+    "perm:android.permission.MANAGE_OWN_CALLS",
     "perm:android.permission.MODIFY_AUDIO_SETTINGS",
     "perm:android.permission.POST_NOTIFICATIONS",
     "perm:android.permission.READ_CALENDAR",
     "perm:android.permission.RECEIVE_BOOT_COMPLETED",
     "perm:android.permission.RECORD_AUDIO",
     "perm:android.permission.REQUEST_PASSWORD_COMPLEXITY",
+    "perm:android.permission.RUN_USER_INITIATED_JOBS",
     "perm:android.permission.USE_BIOMETRIC",
     "perm:android.permission.USE_PINNED_WINDOWING_LAYER",
     "perm:android.permission.VIBRATE",

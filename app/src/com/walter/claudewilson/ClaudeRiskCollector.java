@@ -252,6 +252,12 @@ final class ClaudeRiskCollector {
 
         String growthbook = raw.get("growthbook");
         put(out, "growthbook_unit", json(growthbook, "anonymousId", true));
+        String outbox = raw.get("event_outbox");
+        String outboxId = firstNonNull(
+                json(outbox, "device_id", true),
+                json(outbox, "anonymous_id", true),
+                json(outbox, "unit_id", true));
+        put(out, "event_outbox", outboxId);
 
         String segment = raw.get("segment_prefs");
         put(out, "segment_anonymous", xml(segment, "segment.anonymousId"));
@@ -326,6 +332,51 @@ final class ClaudeRiskCollector {
                 json(payload, "PRODUCT", false),
                 json(payload, "HARDWARE", false),
                 model));
+        boolean deviceSpoofed = payloadBool(payload, "deviceSpoofed");
+        boolean keepRealSim = payloadBool(payload, "keepRealSim");
+        put(out, "payload_device_spoofed", deviceSpoofed ? "true" : "false");
+        String payloadIso = json(payload, "country", false);
+        String payloadLoc = json(payload, "locale", false);
+        boolean overseas = com.walter.claudewilson.model.PersonaSynth.isOverseasPersona(payloadIso, payloadLoc);
+        String payloadAid = json(payload, "androidId", false);
+        if (payload != null && !payload.trim().isEmpty()) {
+            String wvPrefix = payloadAid != null && payloadAid.length() >= 8
+                    ? payloadAid.substring(0, 8) : "seeded";
+            put(out, "target_widevine", "synth:L1/HDCP6 (" + wvPrefix + ")");
+            put(out, "target_wifi_caps", overseas
+                    ? (deviceSpoofed ? "wapi=off caps=aligned(14)" : "wapi=off caps=host-native")
+                    : "wapi=passthrough");
+            put(out, "target_ime_usb", overseas
+                    ? "ime=overseas-allowlist usb=hidden"
+                    : "ime=passthrough usb=hidden");
+            String simMode = keepRealSim ? "real" : "synthetic";
+            put(out, "target_hw_ext", deviceSpoofed
+                    ? ("model=" + (model != null ? model : "?")
+                            + " bl/sku/radio=aligned tac=suppressed sim=" + simMode)
+                    : ("model=host-native sim=" + simMode));
+        }
+        String ks = raw.get("keystore_module");
+        if (ks != null && !ks.trim().isEmpty()) {
+            put(out, "keystore_module", ks.trim().replace('\n', ' '));
+        }
+    }
+
+    private static boolean payloadBool(String payload, String key) {
+        if (payload == null || key == null) return false;
+        String needle = "\"" + key + "\":";
+        int idx = payload.indexOf(needle);
+        if (idx < 0) return false;
+        int start = idx + needle.length();
+        while (start < payload.length() && payload.charAt(start) == ' ') start++;
+        return payload.regionMatches(true, start, "true", 0, 4);
+    }
+
+    private static String firstNonNull(String... values) {
+        if (values == null) return null;
+        for (String v : values) {
+            if (v != null && !v.isEmpty()) return v;
+        }
+        return null;
     }
 
     private static void put(Map<String, String> out, String key, String value) {
@@ -354,6 +405,8 @@ final class ClaudeRiskCollector {
                 .append("\"$P\"/cache/datadog-*/datastore_v0/rum/anonymous_id_key ")
                 .append("\"$P\"/no_backup/PersistedInstallation.*.json ")
                 .append("\"$P/files/global/global_bootstrap/cache.json\" ")
+                .append("\"$P/files/global/event_outbox/events.jsonl\" ")
+                .append("\"$P\"/files/acc_*/org_*/event_outbox/events.jsonl ")
                 .append("\"$P/shared_prefs/app_prefs.xml\" ")
                 .append("\"$P/shared_prefs/analytics_state.xml\" ")
                 .append("\"$P\"/shared_prefs/trusted_device_*.xml ")
@@ -406,6 +459,11 @@ final class ClaudeRiskCollector {
                 "F=\"$P/files/global/global_bootstrap/cache.json\"; "
                         + "[ -f \"$F\" ] && grep -a -o '\"anonymousId\":\"[^\"]*\"' "
                         + "\"$F\" | tail -1");
+        if (want(only, "event_outbox")) section(s, "event_outbox",
+                "F=\"$P/files/global/event_outbox/events.jsonl\"; "
+                        + "[ -f \"$F\" ] && tail -n 10 \"$F\" 2>/dev/null; "
+                        + "A=$(ls \"$P\"/files/acc_*/org_*/event_outbox/events.jsonl 2>/dev/null | head -1); "
+                        + "[ -n \"$A\" ] && tail -n 10 \"$A\" 2>/dev/null");
         if (want(only, "app_prefs")) section(s, "app_prefs",
                 "head -c 8192 \"$P/shared_prefs/app_prefs.xml\" 2>/dev/null");
         if (want(only, "analytics_state")) section(s, "analytics_state",
@@ -433,6 +491,26 @@ final class ClaudeRiskCollector {
         if (only == null) section(s, "payload",
                 "F=/data/local/tmp/claudewilson/claude.json; "
                         + "[ -f \"$F\" ] && head -c 8192 \"$F\"");
+        if (only == null) section(s, "keystore_module",
+                "M=none; "
+                        + "for D in /data/adb/modules/TEESimulator /data/adb/modules/teesimulator "
+                        + "/data/adb/modules/OhMyKeymint /data/adb/modules/tricky_store; do "
+                        + "[ -d \"$D\" ] && [ ! -f \"$D/disable\" ] && M=$(basename \"$D\") && break; done; "
+                        + "[ \"$M\" = none ] && [ -d /data/adb/tricky_store ] && M=tricky_store_dir; "
+                        + "KB=absent; "
+                        + "for K in /data/adb/tricky_store/keybox.xml /data/adb/teesim/real_keybox.xml "
+                        + "/data/adb/teesim/keybox.xml /data/adb/omk/keybox.xml; do "
+                        + "[ -s \"$K\" ] && KB=present && break; done; "
+                        + "TF=/data/adb/tricky_store/target.txt; "
+                        + "[ -f \"$TF\" ] || TF=/data/adb/teesim/target.txt; "
+                        + "CL=missing; GM=missing; "
+                        + "if [ -f \"$TF\" ]; then "
+                        + "tr -d '\\r' < \"$TF\" | grep -qE '^com\\.anthropic\\.claude!' && CL=gen || "
+                        + "(tr -d '\\r' < \"$TF\" | grep -qE '^com\\.anthropic\\.claude([? \t]|$)' && CL=listed); "
+                        + "tr -d '\\r' < \"$TF\" | grep -qE '^com\\.google\\.android\\.gms!' && GM=gen || "
+                        + "(tr -d '\\r' < \"$TF\" | grep -qE '^com\\.google\\.android\\.gms([? \t]|$)' && GM=listed); "
+                        + "fi; "
+                        + "echo \"module=$M keybox=$KB claude=$CL gms=$GM\"");
         if (want(only, "sentry_breadcrumbs")) section(s, "sentry_breadcrumbs",
                 "F=$(ls \"$P\"/cache/sentry/*/.scope-cache/breadcrumbs.json 2>/dev/null | head -1); "
                         + "[ -f \"$F\" ] && tr '\\000' ' ' < \"$F\" | head -c 131072");
