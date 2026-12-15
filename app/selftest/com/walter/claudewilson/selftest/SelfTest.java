@@ -55,11 +55,14 @@ import com.walter.claudewilson.model.ShellQuote;
 import com.walter.claudewilson.model.SimPolicy;
 import com.walter.claudewilson.model.SimValues;
 import com.walter.claudewilson.model.Snapshot;
+import com.walter.claudewilson.model.StagingDeltaState;
 import com.walter.claudewilson.model.Status;
 import com.walter.claudewilson.model.Tables;
 import com.walter.claudewilson.model.TargetEvidence;
 import com.walter.claudewilson.model.TargetRegistry;
 import com.walter.claudewilson.model.TargetSpec;
+import com.walter.claudewilson.model.TargetVersionPolicy;
+import com.walter.claudewilson.model.TelemetryRingCodec;
 import com.walter.claudewilson.model.Text;
 import com.walter.claudewilson.rule.AccountsProbe;
 import com.walter.claudewilson.rule.AndroidIdProbe;
@@ -286,6 +289,9 @@ public final class SelfTest {
         coordinateParserAndRadioOverridesWork();
         personaSaltLayersAndMemoryRulesWork();
         atomicTextFilePersistsAndReplacesCleanly();
+        telemetryRingAndStagingDeltaSuite();
+        claude26121119DefensesWork();
+        targetDomainSplitEgressRulesWork();
 
         report();
     }
@@ -2687,6 +2693,35 @@ public final class SelfTest {
                 mdMasked.contains("8f3a1c09...") && !mdMasked.contains(oldFid)
                         && mdMasked.contains("RESTRICTED_LEAK"),
                 "md len=" + mdMasked.length());
+
+        // 4. Objective mode (expected=null) decouples Ledger from active persona/region switches:
+        //    multi-value hardware history produces zero DRIFT & accurate distinctValueCount,
+        //    while objective RESTRICTED_LEAK & TAINTED_IDENTITY still trigger.
+        List<PersonaMatchEngine.UploadRecord> objRecs = Arrays.asList(
+                new PersonaMatchEngine.UploadRecord("model", "SM-S938B", "Firelog", 3000L, 4000L, 2, 1L),
+                new PersonaMatchEngine.UploadRecord("model", "Pixel 9 Pro", "Firelog", 1000L, 2000L, 1, 0L),
+                new PersonaMatchEngine.UploadRecord("mcc_mnc", "23410", "Firelog", 3000L, 4000L, 1, 1L),
+                new PersonaMatchEngine.UploadRecord("mcc_mnc", "46000", "Firelog", 1000L, 2000L, 3, 0L),
+                new PersonaMatchEngine.UploadRecord("firebase_fid", oldFid, "Firebase", 1000L, 4000L, 5, 1L));
+        PersonaMatchEngine.MatchReport obj = PersonaMatchEngine.evaluate(
+                tables, "claude", null, objRecs);
+        PersonaMatchEngine.FieldRow objModel = null;
+        for (PersonaMatchEngine.FieldRow row : obj.rows) {
+            if ("model".equals(row.fieldKey)) {
+                objModel = row;
+            }
+        }
+        String objMd = PersonaMatchEngine.exportObjectiveMarkdown(obj, "claude", "0", true);
+        check("Objective Ledger evaluates multi-value fields without persona drift",
+                obj.driftCount == 0 && obj.unobservedCount == 0
+                        && obj.leakCount == 1 && obj.taintedCount == 1
+                        && obj.multiValueCount == 2
+                        && objModel != null && objModel.distinctValueCount == 2
+                        && PersonaMatchEngine.VERDICT_MATCH.equals(objModel.verdict)
+                        && objMd.contains("| Values |") && !objMd.contains("| Expected |")
+                        && objMd.contains("RECORDED") && !objMd.contains("DRIFT")
+                        && objMd.contains("8f3a1c09...") && !objMd.contains(oldFid),
+                "drift=" + obj.driftCount + " multi=" + obj.multiValueCount);
         check("parseOffsetSeconds handles seconds and UTC strings",
                 Integer.valueOf(28800).equals(PersonaMatchEngine.parseOffsetSeconds("28800"))
                         && Integer.valueOf(-18000).equals(PersonaMatchEngine.parseOffsetSeconds("UTC-5"))
@@ -3235,16 +3270,22 @@ public final class SelfTest {
         Map<String, String> raw = new LinkedHashMap<String, String>();
         raw.put(Tables.PERSONAS, text);
         List<String[]> rows = Tables.parse(raw).personas();
-        check("personas.txt contains >= 100 verified certified devices",
-                rows.size() >= 100, "count=" + rows.size());
+        check("personas.txt contains >= 50 overseas-only verified certified devices",
+                rows.size() >= 50, "count=" + rows.size());
         Set<String> seenLabels = new LinkedHashSet<String>();
         boolean allValid = true;
+        boolean noDomestic = true;
         String badRow = "";
+        String domesticRow = "";
         for (String[] r : rows) {
             if (r.length != 14) {
                 allValid = false;
                 badRow = "cols=" + r.length;
                 break;
+            }
+            if (PersonaSynth.isDomesticOemDevice(r[1], r[2], r[3], r[8])) {
+                noDomestic = false;
+                domesticRow = r[0] + " (" + r[1] + "/" + r[2] + ")";
             }
             for (String c : r) {
                 if (c == null || c.trim().isEmpty()) {
@@ -3279,6 +3320,67 @@ public final class SelfTest {
         }
         check("Every personas.txt row has 14 self-consistent official release-keys fields",
                 allValid, badRow);
+        check("personas.txt contains only verified overseas/global models (zero domestic CN editions)",
+                noDomestic, domesticRow);
+
+        // Full-catalog synthesis coherence check across ALL curated models in personas.txt:
+        // cross -> alignToHostSdk(35) -> socFor -> bootloader -> radio -> FingerprintCoherenceProbe
+        boolean allCoherent = true;
+        String badCoherence = "";
+        int rowIdx = 0;
+        for (String[] r : rows) {
+            rowIdx++;
+            String[] crossed = PersonaSynth.cross(r, 1000L + rowIdx);
+            String[] aligned = PersonaSynth.alignToHostSdk(crossed, 35, "15", 2000L + rowIdx);
+            String[] soc = PersonaSynth.socFor(aligned[1], aligned[3], aligned[4], aligned[6], aligned[7]);
+            String bl = PersonaSynth.syntheticBootloader(aligned[2], aligned[4], aligned[3], aligned[9], aligned[10]);
+            String radio = PersonaSynth.syntheticRadioVersion(aligned[2], aligned[4], aligned[3], aligned[9], aligned[10]);
+            String mmsUa = PersonaSynth.syntheticMmsUserAgent(aligned[3]);
+            BuildValues bv = fromRow(aligned).toBuilder()
+                    .release(aligned[11])
+                    .sdkInt(35)
+                    .sdkIntFull(0)
+                    .build();
+            Finding f = new FingerprintCoherenceProbe().run(base().buildValues(bv).build());
+            if (f.status() != Status.PASS || soc == null || soc.length != 3
+                    || soc[0].isEmpty() || soc[1].isEmpty() || soc[2].isEmpty()
+                    || bl.isEmpty() || radio.isEmpty() || !mmsUa.contains(aligned[3].replaceAll("[^A-Za-z0-9._-]+", "-"))) {
+                allCoherent = false;
+                badCoherence = r[0] + " -> " + f.status() + "/" + f.reason();
+                break;
+            }
+        }
+        check("All curated personas.txt models pass full hardware derivation & FingerprintCoherenceProbe",
+                allCoherent, badCoherence);
+
+        check("Domestic OEM pool flags China-market editions while allowing verified global editions",
+                PersonaSynth.isDomesticOemDevice("Xiaomi", "Xiaomi", "MI 6", "Xiaomi/sagit/sagit:15/AP3A")
+                        && PersonaSynth.isDomesticOemDevice("Xiaomi", "Xiaomi", "23127PN0CC", "Xiaomi/houji/houji:15/AQ3A/OS2.0.1.0.VNCCNXM:user/release-keys")
+                        && PersonaSynth.isDomesticOemDevice("HUAWEI", "HONOR", "P60", "HUAWEI/p60/p60:14/x")
+                        && PersonaSynth.isDomesticOemDevice("OnePlus", "OnePlus", "PJZ110", "OnePlus/PJZ110/OP5D0DL1:15/UKQ1/V.1:user/release-keys")
+                        && PersonaSynth.isDomesticOemDevice("vivo", "iQOO", "V2308A", "vivo/V2308/V2308:14/UP1A/originos:user/release-keys")
+                        && PersonaSynth.isDomesticOemDevice("samsung", "samsung", "SM-S9380", "samsung/pa3qzcx/pa3q:15/BP3A/S9380ZCU1:user/release-keys")
+                        && !PersonaSynth.isDomesticOemDevice("Xiaomi", "Xiaomi", "23127PN0CG", "Xiaomi/houji_global/houji:15/AQ3A/OS2.0.203.0.VNCMIXM:user/release-keys")
+                        && !PersonaSynth.isDomesticOemDevice("OnePlus", "OnePlus", "CPH2655", "OnePlus/CPH2655EE/OP5D0DL1:15/UKQ1/V.2f9c1a:user/release-keys")
+                        && !PersonaSynth.isDomesticOemDevice("motorola", "motorola", "cancun", "motorola/cancun_g/cancun:13/TLB33/07072101:user/release-keys")
+                        && !PersonaSynth.isDomesticOemDevice("samsung", "samsung", "SM-S938B", "samsung/pa3qxeea/pa3q:15/BP3A/S938BXXS3:user/release-keys")
+                        && !PersonaSynth.isDomesticOemDevice("Google", "google", "Pixel 9 Pro", "google/caiman/caiman:15/AP3A")
+                        && !PersonaSynth.isDomesticOemDevice("Sony", "Sony", "XQ-EC54", "Sony/XQ-EC54/XQ-EC54:15/x")
+                        && PersonaSynth.shouldRecommendDeviceSpoof(true, false, "Xiaomi", "Xiaomi", "MI 6", "")
+                        && !PersonaSynth.shouldRecommendDeviceSpoof(true, false, "Xiaomi", "Xiaomi", "23127PN0CG", "Xiaomi/houji_global/houji:15/AQ3A/OS2.0.203.0.VNCMIXM:user/release-keys")
+                        && !PersonaSynth.shouldRecommendDeviceSpoof(true, true, "Xiaomi", "Xiaomi", "MI 6", "")
+                        && !PersonaSynth.shouldRecommendDeviceSpoof(false, false, "Xiaomi", "Xiaomi", "MI 6", "")
+                        && !PersonaSynth.shouldRecommendDeviceSpoof(true, false, "samsung", "samsung", "SM-S938B", ""));
+
+        PreflightVerdict domAdv = PreflightVerdict.evaluate(new PreflightVerdict.Input(
+                true, "JP", 0, false, false, true, "JP", false, false, false, "JP",
+                false, "GB", "", true, "MI 6"));
+        check("Domestic host device triggers non-blocking CAUTION warning (never BLOCKED) with SPOOF_DEVICE action",
+                domAdv.level == PreflightVerdict.Level.CAUTION
+                        && domAdv.blockerCount == 0
+                        && domAdv.warningCount == 1
+                        && domAdv.primaryAction == PreflightVerdict.PrimaryAction.SPOOF_DEVICE
+                        && domAdv.issues.get(0).code == PreflightVerdict.Code.DOMESTIC_HOST_DEVICE);
 
         String sampleIpLink = "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 link/loopback\n"
                 + "10: rmnet_data1: <UP,LOWER_UP> mtu 1500 link/[530]\n"
@@ -4067,6 +4169,477 @@ public final class SelfTest {
                 dir.delete();
             }
         }
+    }
+
+    private static void telemetryRingAndStagingDeltaSuite() {
+        // 1. TelemetryRingCodec probe safety (>= 129 bytes) & canonicalization
+        byte[] probe = TelemetryRingCodec.encodeProbe("claude");
+        check("TelemetryRingCodec probe padded >= 129B for safe pre-reboot rejection",
+                probe.length >= TelemetryRingCodec.MIN_WIRE_BYTES
+                        && TelemetryRingCodec.isMagicFrame(probe)
+                        && TelemetryRingCodec.isProbeFrame(probe),
+                "len=" + probe.length);
+        check("TelemetryRingCodec canonicalizes Firelog/Datadog/Segment/Statsig keys",
+                "os_build".equals(TelemetryRingCodec.canonicalKey("os-uild"))
+                        && "tz_offset".equals(TelemetryRingCodec.canonicalKey("tz-offset"))
+                        && "play_country".equals(TelemetryRingCodec.canonicalKey("play_store_country"))
+                        && "segment_anonymous".equals(TelemetryRingCodec.canonicalKey("segment.anonymousId"))
+                        && "statsig_stable".equals(TelemetryRingCodec.canonicalKey("stableID"))
+                        && TelemetryRingCodec.canonicalKey("totally_new_key") == null);
+
+        // 2. Lossless encode/decode with special delimiters (| ; = % \n) and unseen keys
+        Map<String, String> fields = new LinkedHashMap<String, String>();
+        fields.put("fingerprint", "google/caiman:15/AP3A;foo=bar|100%");
+        fields.put("country", "us");
+        String line = TelemetryRingCodec.encodeLine("claude", 1765365720123L, "Firelog",
+                fields, Arrays.asList("new_signal_x"));
+        byte[] frame = TelemetryRingCodec.encodeBatchFrame(Collections.singletonList(line));
+        check("TelemetryRingCodec batch frame padded >= 129B",
+                frame.length >= TelemetryRingCodec.MIN_WIRE_BYTES
+                        && TelemetryRingCodec.isMagicFrame(frame)
+                        && !TelemetryRingCodec.isProbeFrame(frame));
+
+        // 3. RingBuffer offer, incremental cursor drain, wraparound, and clear
+        TelemetryRingCodec.RingBuffer ring = new TelemetryRingCodec.RingBuffer(16);
+        int offered = ring.offerBatch(frame);
+        check("RingBuffer accepts valid batch", offered == 1 && ring.size() == 1);
+        check("RingBuffer ignores probe frames", ring.offerBatch(probe) == 0 && ring.size() == 1);
+        TelemetryRingCodec.DrainBatch b1 = ring.drainSince(0L, 4096);
+        List<TelemetryRingCodec.Record> decoded = TelemetryRingCodec.decodeBatch(b1.payload);
+        check("RingBuffer round-trips escaped fingerprint and unseen key losslessly",
+                b1.recordCount == 1 && b1.nextSeq == 1L && decoded.size() == 1
+                        && "google/caiman:15/AP3A;foo=bar|100%".equals(decoded.get(0).fields.get("fingerprint"))
+                        && "us".equals(decoded.get(0).fields.get("country"))
+                        && decoded.get(0).unseenKeys.contains("new_signal_x")
+                        && decoded.get(0).timestampMs == 1765365720123L,
+                decoded.isEmpty() ? "empty" : decoded.get(0).fields.toString());
+        TelemetryRingCodec.DrainBatch b2 = ring.drainSince(b1.nextSeq, 4096);
+        check("RingBuffer cursor prevents duplicate re-drain", b2.recordCount == 0 && b2.payload.isEmpty());
+        for (int i = 0; i < 20; i++) {
+            String l = TelemetryRingCodec.encodeLine("claude", 1765365721000L + i, "Firelog",
+                    Collections.singletonMap("country", "jp"), null);
+            ring.offerBatch(TelemetryRingCodec.encodeBatchFrame(Collections.singletonList(l)));
+        }
+        TelemetryRingCodec.DrainBatch b3 = ring.drainSince(b1.nextSeq, 65536);
+        check("RingBuffer bounds memory and tracks drops on wraparound",
+                ring.size() == 16 && b3.recordCount == 16 && b3.droppedCount == 5,
+                "size=" + ring.size() + " rec=" + b3.recordCount + " drop=" + b3.droppedCount);
+        ring.clear();
+        check("RingBuffer clear resets size to 0", ring.size() == 0);
+
+        check("TelemetryRingCodec spoolPath targets /data/local/tmp/claudewilson/telem/<id>.log",
+                "/data/local/tmp/claudewilson/telem/claude.log".equals(TelemetryRingCodec.spoolPath("claude"))
+                        && "/data/local/tmp/claudewilson/telem/chatgpt.log".equals(TelemetryRingCodec.spoolPath("chatgpt")));
+        // 4. StagingDeltaState stat manifest parsing, unchanged short-circuit, and reinstall detection
+        String m1 = "device_id|1793349424:145\ntransport|1795745860:65536\ndatadog_view|1795000000:5944\n";
+        Map<String, String> prevM = StagingDeltaState.parseStatManifest(m1);
+        StagingDeltaState.DeltaResult same = StagingDeltaState.diff(prevM,
+                StagingDeltaState.parseStatManifest(m1), 1000L, 1000L);
+        check("StagingDeltaState short-circuits unchanged files to empty delta",
+                !same.anyChanged && !same.reinstalled && same.changedSections.isEmpty());
+        String m2 = "device_id|1793349424:145\ntransport|1795745999:69632\ndatadog_view|1795000000:5944\n";
+        StagingDeltaState.DeltaResult chg = StagingDeltaState.diff(prevM,
+                StagingDeltaState.parseStatManifest(m2), 1000L, 1000L);
+        check("StagingDeltaState isolates single changed transport section",
+                chg.anyChanged && !chg.reinstalled && chg.changedSections.size() == 1
+                        && StagingDeltaState.transportDbChanged(chg.changedSections)
+                        && !StagingDeltaState.diagnosticArchiveChanged(chg.changedSections));
+        StagingDeltaState.DeltaResult reinst = StagingDeltaState.diff(prevM, prevM, 1000L, 2000L);
+        check("StagingDeltaState detects uninstall+reinstall via firstInstallTime change",
+                reinst.reinstalled && reinst.anyChanged && reinst.changedSections.size() == 3);
+        String pStat = "/data/data/com.anthropic.claude/databases/com.google.android.datatransport.events|1795745860:65536\n"
+                + "/data/data/com.anthropic.claude/cache/datadog-abc/last_view_event|1795000000:5944\n";
+        Map<String, String> parsedPath = StagingDeltaState.parsePathStatManifest(pStat, "claude");
+        check("StagingDeltaState maps single-process stat paths to canonical sections",
+                "1795745860:65536".equals(parsedPath.get("transport"))
+                        && "1795000000:5944".equals(parsedPath.get("datadog_view")));
+
+        // 5. DiagnosticArchiveParser pure-integer UTC & full >4KB Datadog view verification
+        check("parseIsoUtcMillis handles leap day and millis padding accurately",
+                DiagnosticArchiveParser.parseIsoUtcMillis("2024-02-29T23:59:59.5Z") == 1709251199500L
+                        && DiagnosticArchiveParser.parseIsoUtcMillis("2026-12-10T11:22:33.123Z") == 1796901753123L
+                        && DiagnosticArchiveParser.parseIsoUtcMillis("not-a-date") == 0L);
+        StringBuilder largeDd = new StringBuilder(6500);
+        largeDd.append("{\"date\":1796901753000,\"service\":\"com.anthropic.claude\"");
+        for (int i = 0; i < 200; i++) {
+            largeDd.append(",\"pad").append(i).append("\":\"0123456789abcdef\"");
+        }
+        largeDd.append(",\"current_locale\":\"ja-JP\",\"view\":{\"name\":\"MainChat\"}}");
+        Map<String, String> ddRaw = Collections.singletonMap("datadog_view", largeDd.toString());
+        DiagnosticArchiveParser.Bundle ddBundle =
+                DiagnosticArchiveParser.parse("claude", ddRaw, 1796901755000L);
+        check("DiagnosticArchiveParser parses trailing locale beyond legacy 4KB truncation cap",
+                "ja-JP".equals(ddBundle.datadogLocale) && ddBundle.dimSignals.size() >= 3,
+                "locale=" + ddBundle.datadogLocale + " sigs=" + ddBundle.dimSignals.size());
+
+        // 6. HTTP & SOCKS proxy property / Settings hiding rules
+        check("NetworkRules matches HTTP, HTTPS, and dotless SOCKS proxy system properties",
+                NetworkRules.isProxySystemProperty("http.proxyHost")
+                        && NetworkRules.isProxySystemProperty("https.proxyPort")
+                        && NetworkRules.isProxySystemProperty("socksProxyHost")
+                        && NetworkRules.isProxySystemProperty("socksProxyPort")
+                        && NetworkRules.isProxySystemProperty("socksProxyVersion")
+                        && NetworkRules.isProxySystemProperty("socks.proxyHost")
+                        && NetworkRules.isProxySystemProperty("proxyHost")
+                        && NetworkRules.isProxySystemProperty("http.nonProxyHosts")
+                        && !NetworkRules.isProxySystemProperty("http.agent")
+                        && !NetworkRules.isProxySystemProperty("os.name"));
+        check("NetworkRules matches Settings proxy keys without false positives",
+                NetworkRules.isProxySettingKey("http_proxy")
+                        && NetworkRules.isProxySettingKey("socks_proxy")
+                        && NetworkRules.isProxySettingKey("global_http_proxy_host")
+                        && NetworkRules.isProxySettingKey("global_http_proxy_port")
+                        && NetworkRules.isProxySettingKey("global_http_proxy_pac")
+                        && !NetworkRules.isProxySettingKey("android_id")
+                        && !NetworkRules.isProxySettingKey("device_name"));
+
+        // 7. Claude v1.261210.19 anti-fraud synthesis: AppSetId, Bootloader, Radio, MMS UA
+        String ad1 = PersonaSynth.advertisingId("eb18a0eade22fe80");
+        String as1 = PersonaSynth.appSetId("eb18a0eade22fe80", 1793348742309L);
+        String as1Same = PersonaSynth.appSetId("eb18a0eade22fe80", 1793348742309L);
+        String asReinstall = PersonaSynth.appSetId("eb18a0eade22fe80", 1797050000000L);
+        String asRotateAid = PersonaSynth.appSetId("0123456789abcdef", 1793348742309L);
+        check("PersonaSynth.appSetId is stable UUIDv4 distinct from adId and rotates on reinstall or aid reset",
+                as1.matches("[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
+                        && as1.equals(as1Same)
+                        && !as1.equals(ad1)
+                        && !as1.equals(asReinstall)
+                        && !as1.equals(asRotateAid),
+                "as1=" + as1 + " ad1=" + ad1);
+        String pBl = PersonaSynth.syntheticBootloader("google", "caiman", "Pixel 9 Pro",
+                "AP3A.250305.012", "13012345");
+        String pRad = PersonaSynth.syntheticRadioVersion("google", "caiman", "Pixel 9 Pro",
+                "AP3A.250305.012", "13012345");
+        String sBl = PersonaSynth.syntheticBootloader("samsung", "pa3q", "SM-S938B",
+                "AP3A.240905.015", "S938BXXS1A123");
+        String mmsUa = PersonaSynth.syntheticMmsUserAgent("Pixel 9 Pro");
+        check("PersonaSynth derives OEM-coherent bootloader, radio version, and MMS UA",
+                pBl.startsWith("caiman-1.2-")
+                        && pRad.startsWith("g5300q-250305-B-")
+                        && sBl.startsWith("S938BXXS1")
+                        && "Pixel-9-Pro/Android-Mms/2.0".equals(mmsUa),
+                "pBl=" + pBl + " pRad=" + pRad + " sBl=" + sBl + " ua=" + mmsUa);
+
+        // 8. TargetVersionPolicy: update lock, rollback bypass TTL, snapshot metadata & pruning
+        String rawLock = TargetVersionPolicy.formatLock(
+                "com.anthropic.claude", 26121019L, "1.261210.19", 1797100000000L);
+        TargetVersionPolicy.LockState lock = TargetVersionPolicy.parseLock(rawLock);
+        check("TargetVersionPolicy round-trips update lock and blocks target install unless bypassed",
+                lock.locked
+                        && "com.anthropic.claude".equals(lock.packageName)
+                        && lock.versionCode == 26121019L
+                        && "1.261210.19".equals(lock.versionName)
+                        && TargetVersionPolicy.shouldBlockInstall(lock, "com.anthropic.claude", false)
+                        && !TargetVersionPolicy.shouldBlockInstall(lock, "com.anthropic.claude", true)
+                        && !TargetVersionPolicy.shouldBlockInstall(lock, "com.openai.chatgpt", false)
+                        && !TargetVersionPolicy.shouldBlockInstall(TargetVersionPolicy.LockState.unlocked(),
+                                "com.anthropic.claude", false));
+
+        String rawBypass = TargetVersionPolicy.formatRollbackBypass(
+                "com.anthropic.claude", 26121019L, 1797100120000L);
+        check("TargetVersionPolicy enforces rollback bypass package match and TTL expiry",
+                TargetVersionPolicy.isRollbackBypassActive(rawBypass, "com.anthropic.claude", 1797100060000L)
+                        && !TargetVersionPolicy.isRollbackBypassActive(rawBypass, "com.anthropic.claude", 1797100120000L)
+                        && !TargetVersionPolicy.isRollbackBypassActive(rawBypass, "com.openai.chatgpt", 1797100060000L));
+
+        TargetVersionPolicy.SnapshotMeta sm1 = new TargetVersionPolicy.SnapshotMeta(
+                "26121019_1797100000000", "claude", "com.anthropic.claude", 26121019L, "1.261210.19",
+                16, 87_031_552L, 2_097_152L, true, 1797100000000L, "4721cf9a");
+        TargetVersionPolicy.SnapshotMeta smParsed = TargetVersionPolicy.parseMeta(
+                TargetVersionPolicy.formatMeta(sm1));
+        check("TargetVersionPolicy round-trips full snapshot meta with 100-slot cap and snapshotId",
+                TargetVersionPolicy.MAX_SNAPSHOTS_PER_TARGET == 100
+                        && smParsed != null
+                        && smParsed.isValid()
+                        && "26121019_1797100000000".equals(smParsed.snapshotId)
+                        && smParsed.versionCode == 26121019L
+                        && smParsed.apkCount == 16
+                        && smParsed.hasData
+                        && smParsed.dataBytes == 2_097_152L
+                        && smParsed.totalBytes() == 89_128_704L
+                        && "4721cf9a".equals(smParsed.baseSha256)
+                        && "83.0 MB".equals(TargetVersionPolicy.formatSizeMb(87_031_552L)));
+
+        List<TargetVersionPolicy.SnapshotMeta> snaps = new ArrayList<TargetVersionPolicy.SnapshotMeta>();
+        snaps.add(new TargetVersionPolicy.SnapshotMeta("26111319_1", "claude", "com.anthropic.claude", 26111319L, "1.261113.19", 7, 60_000_000L, 1_000_000L, true, 1L, "a"));
+        snaps.add(new TargetVersionPolicy.SnapshotMeta("26120719_2", "claude", "com.anthropic.claude", 26120719L, "1.261207.19", 15, 70_000_000L, 1_000_000L, true, 2L, "b"));
+        snaps.add(new TargetVersionPolicy.SnapshotMeta("26121019_3", "claude", "com.anthropic.claude", 26121019L, "1.261210.19", 16, 80_000_000L, 1_000_000L, true, 3L, "c"));
+        List<TargetVersionPolicy.SnapshotMeta> pruned = TargetVersionPolicy.pruneCandidates(snaps, 2, 26111319L);
+        check("TargetVersionPolicy pruneCandidates preserves locked snapshot version",
+                pruned.size() == 1 && pruned.get(0).versionCode == 26120719L,
+                "pruned=" + pruned.size());
+
+        String bakCmd = TargetVersionPolicy.buildFullBackupCommand(
+                "com.anthropic.claude", TargetVersionPolicy.snapshotDir("claude", "26121019_3"));
+        String restoreFull = TargetVersionPolicy.buildFullRestoreCommand(
+                "com.anthropic.claude", TargetVersionPolicy.snapshotDir("claude", "26121019_3"), 26121019L, true);
+        String restoreClean = TargetVersionPolicy.buildFullRestoreCommand(
+                "com.anthropic.claude", TargetVersionPolicy.snapshotDir("claude", "26121019_3"), 26121019L, false);
+        check("TargetVersionPolicy builds Swift-Backup-grade full backup/restore, same-ver fast path, and trigger prefix",
+                bakCmd.contains("data_ce.tar.gz")
+                        && bakCmd.contains("data_de.tar.gz")
+                        && bakCmd.contains("data_ext.tar.gz")
+                        && bakCmd.contains("perms.txt")
+                        && restoreFull.contains("same_ver_data")
+                        && restoreFull.contains("pm install-create -i com.android.vending -r -d -S")
+                        && restoreFull.contains("restorecon -RF")
+                        && restoreFull.contains("pm grant")
+                        && restoreFull.contains("CW_RESTORE_OK")
+                        && restoreClean.contains("pm uninstall 'com.anthropic.claude'")
+                        && "cw_ul_com_anthropic_claude".equals(
+                                TargetVersionPolicy.playTriggerPrefix("com.anthropic.claude"))
+                        && TargetVersionPolicy.isDowngradeRejected("Failure [INSTALL_FAILED_VERSION_DOWNGRADE]"));
+
+        TargetVersionPolicy.SnapshotMeta existingSnap = new TargetVersionPolicy.SnapshotMeta(
+                "26121019_1000", "claude", "com.anthropic.claude", 26121019L, "1.261210.19",
+                2, 4096L, 2048L, true, 1000L, "deadbeef");
+        check("TargetVersionPolicy auto-backup triggers only for newly upgraded versions when opted in",
+                TargetVersionPolicy.hasSnapshotForVersion(Collections.singletonList(existingSnap), 26121019L)
+                        && !TargetVersionPolicy.hasSnapshotForVersion(Collections.singletonList(existingSnap), 26121119L)
+                        && TargetVersionPolicy.shouldAutoBackupNewVersion(26121119L, Collections.singletonList(existingSnap), false)
+                        && !TargetVersionPolicy.shouldAutoBackupNewVersion(26121019L, Collections.singletonList(existingSnap), false)
+                        && TargetVersionPolicy.shouldAutoBackupNewVersion(26121119L, Collections.<TargetVersionPolicy.SnapshotMeta>emptyList(), true)
+                        && !TargetVersionPolicy.shouldAutoBackupNewVersion(26121119L, Collections.<TargetVersionPolicy.SnapshotMeta>emptyList(), false)
+                        && TargetVersionPolicy.shouldAutoEnableUpdateLock(false, false, 26121119L)
+                        && !TargetVersionPolicy.shouldAutoEnableUpdateLock(true, false, 26121119L)
+                        && !TargetVersionPolicy.shouldAutoEnableUpdateLock(false, true, 26121119L)
+                        && !TargetVersionPolicy.shouldAutoEnableUpdateLock(false, false, 0L)
+                        && TargetVersionPolicy.userDisabledFilePath("claude").endsWith("/claude.updatelock.off")
+                        && TargetVersionPolicy.findRecentSnapshot(
+                                Collections.singletonList(existingSnap), 26121019L, 10_000L, 15_000L) != null
+                        && TargetVersionPolicy.findRecentSnapshot(
+                                Collections.singletonList(existingSnap), 26121019L, 20_000L, 15_000L) == null);
+    }
+
+    private static void claude26121119DefensesWork() {
+        byte[] drm1 = PersonaSynth.widevineDeviceUniqueId("fedcba9876543210", 1700000000000L);
+        byte[] drm1Again = PersonaSynth.widevineDeviceUniqueId("fedcba9876543210", 1700000000000L);
+        byte[] drmReinstall = PersonaSynth.widevineDeviceUniqueId("fedcba9876543210", 1700000099999L);
+        byte[] drmNewPersona = PersonaSynth.widevineDeviceUniqueId("0123456789abcdef", 1700000000000L);
+        check("Widevine synthetic deviceUniqueId is 32B deterministic and rotates on reinstall/persona switch",
+                drm1.length == 32
+                        && Arrays.equals(drm1, drm1Again)
+                        && !Arrays.equals(drm1, drmReinstall)
+                        && !Arrays.equals(drm1, drmNewPersona)
+                        && PersonaSynth.widevineDeviceUniqueId("", 100L).length == 0);
+
+        check("WifiManager capabilities disable WAPI/60GHz when device spoofed, and only block WAPI when unspoofed",
+                Boolean.FALSE.equals(PersonaSynth.wifiCapabilitySupport("isWapiSupported", "US", 35, true))
+                        && Boolean.FALSE.equals(PersonaSynth.wifiCapabilitySupport("isWapiSupported", "JP", 35, false))
+                        && PersonaSynth.wifiCapabilitySupport("is6GHzBandSupported", "JP", 35, false) == null
+                        && PersonaSynth.wifiCapabilitySupport("is5GHzBandSupported", "US", 35, false) == null
+                        && PersonaSynth.wifiCapabilitySupport("isWapiSupported", "CN", 35, false) == null
+                        && Boolean.TRUE.equals(PersonaSynth.wifiCapabilitySupport("isWapiSupported", "CN", 35, true))
+                        && Boolean.FALSE.equals(PersonaSynth.wifiCapabilitySupport("is60GHzBandSupported", "US", 35, true))
+                        && Boolean.TRUE.equals(PersonaSynth.wifiCapabilitySupport("is5GHzBandSupported", "US", 35, true))
+                        && Boolean.TRUE.equals(PersonaSynth.wifiCapabilitySupport("is6GHzBandSupported", "US", 35, true))
+                        && Boolean.TRUE.equals(PersonaSynth.wifiCapabilitySupport("isWpa3SaeSupported", "US", 35, true))
+                        && PersonaSynth.wifiStandardSupport(6, 35)
+                        && !PersonaSynth.wifiStandardSupport(7, 35)
+                        && PersonaSynth.wifiStandardSupport(8, 35)
+                        && !PersonaSynth.wifiStandardSupport(8, 33)
+                        && PersonaSynth.WIFI_CAPABILITY_METHODS.length == 13);
+
+        check("IME subtype filter strips zh_CN/ru_RU on overseas personas while keeping en_US/ja_JP",
+                !PersonaSynth.isImeSubtypeAllowed("zh_CN", "zh-CN", "en-US", "US")
+                        && !PersonaSynth.isImeSubtypeAllowed("zh_HK", "", "en-AU", "AU")
+                        && !PersonaSynth.isImeSubtypeAllowed("ru_RU", "ru-RU", "ja-JP", "JP")
+                        && PersonaSynth.isImeSubtypeAllowed("en_US", "en-US", "ja-JP", "JP")
+                        && PersonaSynth.isImeSubtypeAllowed("ja_JP", "ja-JP", "ja-JP", "JP")
+                        && PersonaSynth.isImeSubtypeAllowed("zh_TW", "zh-Hant-TW", "zh-TW", "TW")
+                        && !PersonaSynth.isImeSubtypeAllowed("zh_CN", "zh-Hans-CN", "zh-TW", "TW"));
+
+        check("IME allowlist & synthetic fallback strips arbitrary domestic/custom IMEs cleanly",
+                PersonaSynth.isImePackageAllowed("com.google.android.inputmethod.latin", "US", "en-US")
+                        && PersonaSynth.isImePackageAllowed("com.samsung.android.honeyboard", "JP", "ja-JP")
+                        && !PersonaSynth.isImePackageAllowed("com.tencent.wetype", "US", "en-US")
+                        && !PersonaSynth.isImePackageAllowed("com.sohu.inputmethod.sogou.xiaomi", "JP", "ja-JP")
+                        && !PersonaSynth.isImePackageAllowed("com.osfans.trime", "AU", "en-AU")
+                        && !PersonaSynth.isImePackageAllowed("org.fcitx.fcitx5.android", "GB", "en-GB")
+                        && "com.google.android.inputmethod.latin/com.android.inputmethod.latin.LatinIME".equals(
+                                PersonaSynth.sanitizeSecureEnabledImes(
+                                        "com.tencent.wetype/.WeTypeService:com.sohu.inputmethod.sogou/.SogouIME",
+                                        "google", "US", "en-US"))
+                        && "com.samsung.android.honeyboard/com.samsung.android.honeyboard.service.HoneyBoardService".equals(
+                                PersonaSynth.sanitizeSecureDefaultIme(
+                                        "com.tencent.wetype/.WeTypeService", "samsung", "AU", "en-AU"))
+                        && "com.google.android.inputmethod.latin/com.android.inputmethod.latin.LatinIME".equals(
+                                PersonaSynth.sanitizeSecureEnabledImes(
+                                        "com.tencent.wetype/.WeTypeService:com.google.android.inputmethod.latin/com.android.inputmethod.latin.LatinIME;12345",
+                                        "google", "US", "en-US"))
+                        && "ja_JP".equals(PersonaSynth.canonicalImeLocale("ja-JP", "JP")[0])
+                        && "ja-JP".equals(PersonaSynth.canonicalImeLocale("ja-JP", "JP")[1]));
+
+        // 30-day Target View diagnostics + Keystore2 attestation module Tier-2 mismatch warning
+        java.util.Map<String, String> diagData = claudeData();
+        diagData.put("target_widevine", "synth:L1/HDCP6 (e78869c0)");
+        diagData.put("target_wifi_caps", "wapi=off caps=aligned(14)");
+        diagData.put("target_ime_usb", "ime=overseas-allowlist usb=hidden");
+        diagData.put("target_hw_ext", "model=24129PN74G bl/sku/radio=aligned tac=suppressed sim=synthetic");
+        diagData.put("payload_device_spoofed", "true");
+        diagData.put("keystore_module", "module=none keybox=absent claude=missing gms=missing");
+        Snapshot cnSnap = base()
+                .buildValues(samsung().toBuilder()
+                        .brand("Xiaomi").manufacturer("Xiaomi").model("MI 6")
+                        .device("sagit").product("sagit")
+                        .fingerprint("Xiaomi/sagit/sagit:15/AQ3A/OS2.0.1.0.VNCCNXM:user/release-keys")
+                        .build())
+                .androidId(Text.of("e78869c09b9f27ab"))
+                .build();
+        RiskModel cnWarnModel = ClaudeChecklist.build(diagData, claudeHook(), cnSnap, "Asia/Tokyo", "JP", true);
+        java.util.Map<String, DiagnosticClassifier.DimensionGroup> cnDims = DiagnosticClassifier.classify(cnWarnModel);
+        CheckItem ksWarn = cnWarnModel.item("integrity.keystore_module");
+        boolean foundKsWarn = false;
+        for (DiagnosticClassifier.Entry e : cnDims.get(DiagnosticClassifier.DIM_INTEGRITY).entries) {
+            if ("integrity.keystore_module".equals(e.item.id()) && DiagnosticClassifier.ST_WARN.equals(e.status)) {
+                foundKsWarn = true;
+            }
+        }
+        diagData.put("keystore_module", "module=TEESimulator keybox=present claude=gen gms=gen");
+        RiskModel cnReadyModel = ClaudeChecklist.build(diagData, claudeHook(), cnSnap, "Asia/Tokyo", "JP", true);
+        java.util.Map<String, DiagnosticClassifier.DimensionGroup> cnReadyDims = DiagnosticClassifier.classify(cnReadyModel);
+        boolean foundKsOk = false;
+        for (DiagnosticClassifier.Entry e : cnReadyDims.get(DiagnosticClassifier.DIM_INTEGRITY).entries) {
+            if ("integrity.keystore_module".equals(e.item.id()) && DiagnosticClassifier.ST_OK.equals(e.status)) {
+                foundKsOk = true;
+            }
+        }
+        check("New 30-day Target View diagnostics route cleanly and flag domestic Tier-2 attestation risk when keystore module missing",
+                ksWarn != null && ksWarn.value().contains("tier2-mismatch-risk")
+                        && foundKsWarn
+                        && foundKsOk
+                        && DiagnosticClassifier.DIM_IDENTITY.equals(
+                                DiagnosticClassifier.dimensionFor(cnWarnModel.item("target.widevine")))
+                        && DiagnosticClassifier.DIM_NETLOC.equals(
+                                DiagnosticClassifier.dimensionFor(cnWarnModel.item("target.wifi_caps")))
+                        && DiagnosticClassifier.DIM_STEALTH.equals(
+                                DiagnosticClassifier.dimensionFor(cnWarnModel.item("target.ime_usb")))
+                        && DiagnosticClassifier.DIM_STEALTH.equals(
+                                DiagnosticClassifier.dimensionFor(cnWarnModel.item("target.hw_ext"))));
+    }
+
+    private static void targetDomainSplitEgressRulesWork() {
+        check("TargetRegistry defines Cloudflare trace probe domains per target without non-trace auth domains",
+                TargetRegistry.CLAUDE.egressProbeDomains().equals(
+                        Arrays.asList("claude.ai", "anthropic.com"))
+                        && TargetRegistry.CHATGPT.egressProbeDomains().equals(
+                                Arrays.asList("chatgpt.com", "openai.com"))
+                        && !TargetRegistry.CHATGPT.egressProbeDomains().contains("auth0.com")
+                        && TargetRegistry.findById("claude") == TargetRegistry.CLAUDE
+                        && TargetRegistry.findById(" CHATGPT ") == TargetRegistry.CHATGPT
+                        && TargetRegistry.findById("") == null
+                        && TargetRegistry.findById("unknown") == null);
+
+        List<String> targetHosts = Arrays.asList("claude.ai", "anthropic.com", "chatgpt.com", "openai.com");
+        check("NetworkRules.isAllowedProbeHost allows neutral + registered target hosts and blocks suffix spoofs",
+                NetworkRules.isAllowedProbeHost("claude.ai", targetHosts)
+                        && NetworkRules.isAllowedProbeHost("api.anthropic.com", targetHosts)
+                        && NetworkRules.isAllowedProbeHost("chatgpt.com", targetHosts)
+                        && NetworkRules.isAllowedProbeHost("ip.net.coffee", targetHosts)
+                        && !NetworkRules.isAllowedProbeHost("evilclaude.ai", targetHosts)
+                        && !NetworkRules.isAllowedProbeHost("claude.ai.evil.com", targetHosts)
+                        && !NetworkRules.isAllowedProbeHost("auth0.com", targetHosts)
+                        && !NetworkRules.isAllowedProbeHost("", targetHosts)
+                        && !NetworkRules.isAllowedProbeHost(null, targetHosts));
+
+        check("NetworkRules trace & IP-scoped geoip URL builders preserve split-route IPs and reject injection",
+                "https://claude.ai/cdn-cgi/trace".equals(NetworkRules.egressTraceUrl("claude.ai"))
+                        && "https://chatgpt.com/cdn-cgi/trace".equals(NetworkRules.egressTraceUrl(" CHATGPT.COM "))
+                        && NetworkRules.egressTraceUrl("bad host/path").isEmpty()
+                        && NetworkRules.isValidIpLiteral("23.106.1.2")
+                        && NetworkRules.isValidIpLiteral("2001:db8::1")
+                        && !NetworkRules.isValidIpLiteral("23.106.1.2/../../etc")
+                        && !NetworkRules.isValidIpLiteral("")
+                        && "https://ipinfo.io/23.106.1.2/json".equals(NetworkRules.ipinfoLookupUrl("23.106.1.2"))
+                        && "https://ipinfo.io/json".equals(NetworkRules.ipinfoLookupUrl(""))
+                        && NetworkRules.ipApiLookupUrl("23.106.1.2").startsWith("http://ip-api.com/json/23.106.1.2?fields=")
+                        && NetworkRules.ipApiLookupUrl("").startsWith("http://ip-api.com/json/?fields="));
+
+        String qkClaude = IpGuardPolicy.shellQuickCheckCommand("com.walter.claudewilson", "claude");
+        String qkChatgpt = IpGuardPolicy.shellQuickCheckCommand("com.walter.claudewilson", "chatgpt");
+        String qkBadTarget = IpGuardPolicy.shellQuickCheckCommand("com.walter.claudewilson", "claude;rm -rf /");
+        check("IpGuardPolicy.shellQuickCheckCommand scopes Bridge egress by validated target id",
+                qkClaude.contains("com.walter.claudewilson.Bridge egress claude 2>/dev/null")
+                        && qkChatgpt.contains("com.walter.claudewilson.Bridge egress chatgpt 2>/dev/null")
+                        && qkBadTarget.contains("com.walter.claudewilson.Bridge egress 2>/dev/null")
+                        && !qkBadTarget.contains("rm -rf"));
+
+        // RSI universal scenario matrix for tool-agnostic Route, DNS & Footer verdicts
+        int scVpnIn = NetworkRules.classifyRoute(true, 10250, "0-10249,10250-99999", false, 0, true, false);
+        int scVpnExcl = NetworkRules.classifyRoute(true, 10250, "0-10249,10251-99999", false, 0, true, false);
+        int scVpnGlobal = NetworkRules.classifyRoute(true, 10250, "", false, 0, true, false);
+        int scTproxyOk = NetworkRules.classifyRoute(false, 10250, "", true, 0, false, false);
+        int scTproxyExcl = NetworkRules.classifyRoute(false, 10250, "", true, 1, false, false);
+        int scKernelTun = NetworkRules.classifyRoute(false, 10250, "", false, 0, true, false);
+        int scExternal = NetworkRules.classifyRoute(false, 10250, "", false, 0, false, false);
+        int scRestricted = NetworkRules.classifyRoute(false, 10250, "", false, 0, false, true);
+        check("RSI route matrix separates true UID bypass from external links (soft-router/eSIM/region switch)",
+                scVpnIn == NetworkRules.ROUTE_IN_VPN && NetworkRules.routeStateOf(scVpnIn) == 1 && !NetworkRules.isRouteBypassed(scVpnIn)
+                        && scVpnExcl == NetworkRules.ROUTE_BYPASS_VPN && NetworkRules.routeStateOf(scVpnExcl) == 0 && NetworkRules.isRouteBypassed(scVpnExcl)
+                        && scVpnGlobal == NetworkRules.ROUTE_VPN_ON && NetworkRules.routeStateOf(scVpnGlobal) == 1
+                        && scTproxyOk == NetworkRules.ROUTE_TPROXY && NetworkRules.routeStateOf(scTproxyOk) == 1
+                        && scTproxyExcl == NetworkRules.ROUTE_BYPASS_TPROXY && NetworkRules.routeStateOf(scTproxyExcl) == 0 && NetworkRules.isRouteBypassed(scTproxyExcl)
+                        && scKernelTun == NetworkRules.ROUTE_KERNEL_TUN && NetworkRules.routeStateOf(scKernelTun) == 1
+                        && scExternal == NetworkRules.ROUTE_EXTERNAL_LINK && NetworkRules.routeStateOf(scExternal) == -1 && !NetworkRules.isRouteBypassed(scExternal)
+                        && scRestricted == NetworkRules.ROUTE_RESTRICTED_DIRECT && NetworkRules.routeStateOf(scRestricted) == 0 && !NetworkRules.isRouteBypassed(scRestricted));
+
+        check("RSI footer alerts only report target-bypassed on proven UID exclusion and spare non-VPN links from Always-On nag",
+                NetworkRules.classifyFooter(scVpnExcl, false, false, true, true) == NetworkRules.FOOTER_TARGET_BYPASSED
+                        && NetworkRules.classifyFooter(scTproxyExcl, false, false, false, false) == NetworkRules.FOOTER_TARGET_BYPASSED
+                        && NetworkRules.classifyFooter(scRestricted, true, false, false, false) == NetworkRules.FOOTER_RESTRICTED_EGRESS
+                        && NetworkRules.classifyFooter(scExternal, false, false, false, false) == NetworkRules.FOOTER_NONE
+                        && NetworkRules.classifyFooter(scKernelTun, false, false, false, false) == NetworkRules.FOOTER_NONE
+                        && NetworkRules.classifyFooter(scVpnIn, false, true, true, true) == NetworkRules.FOOTER_PRIVATE_DNS_BYPASS
+                        && NetworkRules.classifyFooter(scVpnIn, false, false, true, false) == NetworkRules.FOOTER_ALWAYS_ON_OFF
+                        && NetworkRules.classifyFooter(scVpnIn, false, false, true, true) == NetworkRules.FOOTER_NONE);
+
+        check("RSI DNS matrix treats non-restricted external links as neutral instead of false direct-leak red",
+                NetworkRules.classifyDns(true, 3, 0, false, false, false) == NetworkRules.DNS_PRIVATE_BYPASS
+                        && NetworkRules.dnsStateOf(NetworkRules.DNS_PRIVATE_BYPASS) == 0
+                        && NetworkRules.classifyDns(false, 3, 3, false, false, false) == NetworkRules.DNS_FAKE_IP
+                        && NetworkRules.dnsStateOf(NetworkRules.DNS_FAKE_IP) == 1
+                        && NetworkRules.classifyDns(false, 3, 0, true, true, false) == NetworkRules.DNS_TPROXY
+                        && NetworkRules.classifyDns(false, 3, 0, false, true, false) == NetworkRules.DNS_TUNNEL
+                        && NetworkRules.classifyDns(false, 3, 0, false, false, false) == NetworkRules.DNS_EXTERNAL_OK
+                        && NetworkRules.dnsStateOf(NetworkRules.DNS_EXTERNAL_OK) == -1
+                        && NetworkRules.classifyDns(false, 3, 0, false, false, true) == NetworkRules.DNS_RESTRICTED_DIRECT
+                        && NetworkRules.dnsStateOf(NetworkRules.DNS_RESTRICTED_DIRECT) == 0
+                        && NetworkRules.classifyDns(false, 0, 0, false, false, false) == NetworkRules.DNS_UNREAD);
+
+        // Immediate UI/daemon probe reconciliation: offline pre-arm lock + 0s auto-unlock on compliant return
+        java.util.Set<String> cnRest = new java.util.LinkedHashSet<String>(Arrays.asList("CN", "HK"));
+        IpGuardPolicy.Config strictCfg = IpGuardPolicy.Config.defaults();
+        IpGuardPolicy.ProbeSync psLockCn = IpGuardPolicy.reconcileProbe(
+                BodyguardPolicy.MODE_BLOCK_KILL, strictCfg, "AU", "203.0.113.10", "AU",
+                false, false, "223.166.79.193", "CN", true, true, cnRest);
+        IpGuardPolicy.ProbeSync psStayLockedCn = IpGuardPolicy.reconcileProbe(
+                BodyguardPolicy.MODE_BLOCK_KILL, strictCfg, "AU", "203.0.113.10", "AU",
+                true, true, "223.166.79.193", "CN", true, true, cnRest);
+        IpGuardPolicy.ProbeSync psUnlockAu = IpGuardPolicy.reconcileProbe(
+                BodyguardPolicy.MODE_BLOCK_KILL, strictCfg, "AU", "203.0.113.10", "AU",
+                true, true, "203.0.113.20", "AU", true, true, cnRest);
+        IpGuardPolicy.ProbeSync psKeepNonIpLock = IpGuardPolicy.reconcileProbe(
+                BodyguardPolicy.MODE_BLOCK_KILL, strictCfg, "AU", "203.0.113.10", "AU",
+                true, false, "203.0.113.10", "AU", true, true, cnRest);
+        IpGuardPolicy.ProbeSync psFirstBase = IpGuardPolicy.reconcileProbe(
+                BodyguardPolicy.MODE_BLOCK_KILL, strictCfg, "AU", "", "",
+                false, false, "203.0.113.10", "AU", true, true, cnRest);
+        IpGuardPolicy.ProbeSync psUnreachable = IpGuardPolicy.reconcileProbe(
+                BodyguardPolicy.MODE_BLOCK_KILL, strictCfg, "AU", "203.0.113.10", "AU",
+                false, false, "", "", true, true, cnRest);
+        check("IpGuardPolicy.reconcileProbe pre-arm locks CN, 0s auto-unlocks AU, preserves non-IP locks & pins first baseline",
+                psLockCn.action == IpGuardPolicy.SYNC_LOCK && "restricted".equals(psLockCn.kind)
+                        && psStayLockedCn.action == IpGuardPolicy.SYNC_NONE
+                        && psUnlockAu.action == IpGuardPolicy.SYNC_UNLOCK && psUnlockAu.rollBaseline
+                        && psKeepNonIpLock.action == IpGuardPolicy.SYNC_NONE
+                        && psFirstBase.action == IpGuardPolicy.SYNC_ROLL_BASELINE && psFirstBase.rollBaseline
+                        && psUnreachable.action == IpGuardPolicy.SYNC_NONE
+                        && IpGuardPolicy.isStaleLockResolved("", "egress:JP->AU")
+                        && IpGuardPolicy.isStaleLockResolved("", "ip:flip:1.1.1.1->2.2.2.2")
+                        && !IpGuardPolicy.isStaleLockResolved("", "api:TelephonyManager.getImei")
+                        && !IpGuardPolicy.isStaleLockResolved("", "config:missing")
+                        && IpGuardPolicy.isStaleLockResolved("AU", "egress:JP->AU")
+                        && !IpGuardPolicy.isStaleLockResolved("JP", "egress:JP->AU"));
     }
 
     // ---- harness -----------------------------------------------------------------------
