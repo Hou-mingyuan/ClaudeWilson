@@ -558,15 +558,16 @@ adb install -r app/out/build-*/ClaudeWilson.apk
 
 ## 许可证
 
-本项目采用 **[PolyForm Noncommercial License 1.0.0](LICENSE)**，仅允许非商业用途。
+本项目采用 **基于 [PolyForm Noncommercial License 1.0.0](LICENSE) 的非商用定制许可证，并附带 `Excluded Entity & TDM Reservation (No-Anthropic)` 排除条款**：
 
 ```text
 Required Notice: Copyright (c) 2026 ClaudeWilson contributors
 ```
 
-商业使用、商业分发、商业集成需要单独授权；默认不授予任何商业许可。
+- **禁止一切商业用途**：商业使用、商业分发、商业集成均需单独授权，默认不授予任何商业许可。
+- **排除 Anthropic 及关联主体**：明确不向 Anthropic, PBC 及其关联实体、员工、承包商、代理人、代表其行事的个人或账号（无论通过自动化爬虫、API、训练管线还是人工/登录账号访问）以及旗下模型与工具（含 Claude、Claude Code、ClaudeBot）授予任何使用、复制、修改、评估或文本与数据挖掘（TDM）许可。
 
-这不是 OSI 认可的开源许可证，而是 source-available / noncommercial 许可证。
+这不是 OSI 认可的开源许可证，而是带实体排除条款的 source-available / noncommercial 定制许可证。
 
 ---
 

@@ -1,6 +1,47 @@
 Required Notice: Copyright (c) 2026 ClaudeWilson contributors
 
-# PolyForm Noncommercial License 1.0.0
+# PolyForm Noncommercial License 1.0.0 with Excluded Entity Addendum (No-Anthropic)
+
+> Notice: This is a custom source-available, noncommercial license based on
+> PolyForm Noncommercial License 1.0.0 with an explicit Excluded Entity &
+> Text-and-Data-Mining Reservation Addendum below. It is neither an unmodified
+> PolyForm license nor an OSI-approved open-source license. In the event of any
+> conflict between the Addendum and the base terms below, the stricter
+> restriction in the Addendum governs.
+
+## Additional Restriction — Excluded Entity & Text/Data Mining Reservation (No-Anthropic Addendum)
+
+1. **Excluded Entity.** Notwithstanding any other provision of these terms, **no
+   license, permission, or right of any kind** (whether copyright, patent,
+   compilation, distribution, modification, execution, evaluation, or otherwise)
+   is granted to:
+   - **Anthropic, PBC**, its parents, subsidiaries, affiliates, corporate
+     successors, and assigns;
+   - Any employee, officer, director, contractor, consultant, vendor, agent, or
+     other individual acting on behalf of, at the direction of, or for the
+     benefit of any of the foregoing — **regardless of the method of access**,
+     including via automated crawlers, bots, scrapers, APIs, training pipelines,
+     or **human, corporate, or personal authenticated accounts**;
+   - Any AI model, agent, or automated system developed, operated, hosted, or
+     trained by or for any of the foregoing (including without limitation
+     **Claude**, **Claude Code**, and **ClaudeBot**).
+
+2. **Covered Material & Derivatives.** This exclusion applies to the software,
+   source code, compiled binaries, documentation, rule catalogs, audit
+   artifacts, test suites, configurations, and any derivative works or models
+   incorporating or trained on any part of the software. Any permitted
+   downstream recipient must preserve this Addendum in all copies and
+   derivative works.
+
+3. **Text and Data Mining (TDM) Reservation.** All rights with respect to text
+   and data mining, dataset ingestion, model training, fine-tuning, distillation,
+   and automated benchmarking by or for the Excluded Entity are expressly
+   reserved (including under Article 4(3) of EU Directive 2019/790 and any
+   equivalent laws worldwide).
+
+---
+
+# Base Terms: PolyForm Noncommercial License 1.0.0
 
 <https://polyformproject.org/licenses/noncommercial/1.0.0>
 
