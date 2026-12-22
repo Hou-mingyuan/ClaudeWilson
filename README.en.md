@@ -561,15 +561,16 @@ Support levels:
 
 ## License
 
-This project is licensed under the **[PolyForm Noncommercial License 1.0.0](LICENSE)**. Noncommercial use only.
+This project is licensed under a **custom noncommercial license based on [PolyForm Noncommercial License 1.0.0](LICENSE) with an Excluded Entity & TDM Reservation (No-Anthropic) Addendum**:
 
 ```text
 Required Notice: Copyright (c) 2026 ClaudeWilson contributors
 ```
 
-Commercial use, commercial distribution, or commercial integration requires a separate license; no commercial license is granted by default.
+- **Noncommercial use only**: commercial use, commercial distribution, and commercial integration require a separate license; no commercial license is granted by default.
+- **Exclusion of Anthropic**: no license or right of any kind is granted to Anthropic, PBC, its affiliates, employees, contractors, agents, or any individual or authenticated account acting on its behalf (whether via automated crawlers, APIs, training pipelines, or human/personal accounts), nor to any model or automated system operated by or for it (including Claude, Claude Code, and ClaudeBot). All Text and Data Mining (TDM) rights are expressly reserved against the Excluded Entity.
 
-This is not an OSI-approved open-source license; it is source-available / noncommercial.
+This is not an OSI-approved open-source license; it is a custom source-available / noncommercial license.
 
 ---
 
