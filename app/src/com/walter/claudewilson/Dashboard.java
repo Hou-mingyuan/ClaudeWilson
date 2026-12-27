@@ -1319,7 +1319,10 @@ final class Dashboard extends UiSection {
                 ScreenUpdates.post(screen -> KeyboxSheets.showReject(
                         screen, vr, screen::launchKeyboxImport, () -> {
                             String raw = currentKeystoreModuleRaw();
-                            KeyboxSheets.show(screen, raw, screen.isPersonaModelSpoofed(),
+                            boolean spoofed = screen.isPersonaModelSpoofed()
+                                    || (screen.personaPanel != null
+                                    && screen.personaPanel.isDeviceSheetSpoofSelected());
+                            KeyboxSheets.show(screen, raw, spoofed,
                                     screen::launchKeyboxImport);
                         }));
                 return;
@@ -1335,7 +1338,16 @@ final class Dashboard extends UiSection {
             }
             ScreenUpdates.post(screen -> {
                 if (importOut.contains("KEYBOX_IMPORT=ok")) {
-                    String msg = Lang.t("已校验并导入 keybox", "keybox validated & imported");
+                    String freshRaw = com.walter.claudewilson.model.KeyboxValidator.markImportedInRawStatus(
+                            screen.currentKeystoreModuleRaw(),
+                            vr.expiryDate(),
+                            com.walter.claudewilson.model.KeyboxValidator.CODE_EXPIRING_SOON.equals(vr.code()));
+                    boolean reopened = screen.personaPanel != null
+                            && screen.personaPanel.reopenPendingDeviceDraftIfAny(freshRaw);
+                    String msg = reopened
+                            ? Lang.t("已导入 keybox，请点下方按钮应用所选机型",
+                                    "keybox imported; tap apply below to activate model")
+                            : Lang.t("已校验并导入 keybox", "keybox validated & imported");
                     Toast.makeText(screen, msg, Toast.LENGTH_LONG).show();
                     screen.startScan(false);
                 } else if (importOut.contains("no_module")) {
@@ -1343,8 +1355,11 @@ final class Dashboard extends UiSection {
                             Lang.t("未检测到重签模块目录（/data/adb/teesim 或 tricky_store），请先安装模块",
                                     "No attest module dir found; install TEESimulator or TrickyStore first"),
                             Toast.LENGTH_LONG).show();
+                    boolean spoofed = screen.isPersonaModelSpoofed()
+                            || (screen.personaPanel != null
+                            && screen.personaPanel.isDeviceSheetSpoofSelected());
                     KeyboxSheets.show(screen, currentKeystoreModuleRaw(),
-                            screen.isPersonaModelSpoofed(), screen::launchKeyboxImport);
+                            spoofed, screen::launchKeyboxImport);
                 } else {
                     Toast.makeText(screen,
                             Lang.t("导入失败：", "Import failed: ") + importOut,

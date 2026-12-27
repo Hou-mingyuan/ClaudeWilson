@@ -1,22 +1,21 @@
 {
   "schema_version": 1,
   "target_id": "duet",
-  "captured_at": "2026-12-26T16:57:19+09:00",
+  "captured_at": "2026-12-27T19:34:12+09:00",
   "meta": {
     "package": "com.anthropic.aibo",
-    "version_code": 26122317,
-    "version_name": "1.261223.17",
+    "version_code": 26122517,
+    "version_name": "1.261225.17",
     "min_sdk": 32,
     "target_sdk": 37,
     "compile_sdk": 37,
     "apk_hashes": {
-      "_merged_arm64.apk": "bfc6b98d17edbeeebd3ed015aa1f8b067bef8dc17add0bb969898aac4d00b6c7",
-      "base.apk": "556592ca70f8dbc0b50198fa1e3542867564a5ffad847681ac88778411afa325",
-      "split_config.arm64_v8a.apk": "ed2180454e5982484b44de48a5f387761a4cccbb89ce3e7ae53a3832c95b2d73",
-      "split_config.xxhdpi.apk": "e1b6f8d6ea00740953aa79ea89c549990dc99d4f8c816aea52d3f4d7279d20d5",
-      "split_config.zh.apk": "422c0e532ac713b9d43aba25c2c47e6e5dbf3eea17a0d9b84b04ba5b3fa0560f"
+      "base.apk": "12197ebd687a572715ef3317e73e82f2895b98618d978edcb036766738aae915",
+      "split_config.arm64_v8a.apk": "4c2d1529133ec038855c5956afa1ac0265f2225226b33da66e6c97e8ad3c3bb5",
+      "split_config.xxhdpi.apk": "d8b40e1eb29647466b07b52aa905327a578e7b8eb5b5c254427903f78154a3b5",
+      "split_config.zh.apk": "bb2da8c5ace59183750fe5f9d2402cbb381914d0aec2db62b0853bf2641fbf07"
     },
-    "apk_set_sha256": "619c55d2d3d285d5bd3fc8b58cce99daed2b04b4c9dae3ad64778c7711ef6e49"
+    "apk_set_sha256": "838b3e6fe8f0e98e1c84308474b6e1931ca9ce16136e3de0dd49517b49633acc"
   },
   "manifest": {
     "permissions": [
@@ -71,7 +70,7 @@
     "component_count": 99
   },
   "dex": {
-    "dex_count": 16,
+    "dex_count": 8,
     "framework_apis": [
       "api:Landroid/app/LocaleManager;->getApplicationLocales",
       "api:Landroid/app/LocaleManager;->getSystemLocales",
@@ -195,25 +194,25 @@
     ],
     "sdks": {
       "datadog": {
-        "class_count": 94
+        "class_count": 47
       },
       "datatransport": {
-        "class_count": 10
+        "class_count": 5
       },
       "firebase": {
-        "class_count": 42
+        "class_count": 21
       },
       "gms_location": {
-        "class_count": 10
+        "class_count": 5
       },
       "play_billing": {
-        "class_count": 128
+        "class_count": 64
       },
       "play_integrity": {
-        "class_count": 4
+        "class_count": 2
       },
       "sentry": {
-        "class_count": 1222
+        "class_count": 610
       }
     },
     "meta_inf_versions": {}

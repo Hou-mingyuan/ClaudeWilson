@@ -61,7 +61,8 @@ final class TrickyStoreSync {
         String fingerprint = TrickyStorePolicy.alignFingerprintRelease(cleanVal(dv[8]), release);
         String buildId = cleanVal(dv[9]);
         String incremental = cleanVal(dv[10]);
-        String patch = cleanVal(dv[13]);
+        String patch = TrickyStorePolicy.resolveAttestationSecurityPatch(
+                cleanVal(dv[13]), System.currentTimeMillis());
 
         List<String> pkgs = TrickyStorePolicy.activeAttestationPackages(activeTarget, extraPackages);
 
@@ -228,11 +229,12 @@ final class TrickyStoreSync {
         if (!RootShell.rootReady()) {
             return "KEYBOX_IMPORT=no_root";
         }
+        String cleanXml = com.walter.claudewilson.model.KeyboxValidator.sanitizeXml(xmlContent);
         java.io.File stage = new java.io.File(ctx.getCacheDir(), "cw_kb_import.tmp");
         try {
             java.io.FileOutputStream fos = new java.io.FileOutputStream(stage);
             try {
-                fos.write(xmlContent.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                fos.write(cleanXml.getBytes(java.nio.charset.StandardCharsets.UTF_8));
                 fos.flush();
             } finally {
                 fos.close();

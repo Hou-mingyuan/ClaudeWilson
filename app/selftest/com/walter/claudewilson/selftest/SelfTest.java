@@ -5500,6 +5500,26 @@ public final class SelfTest {
                         && KeyboxValidator.CODE_INVALID_XML.equals(vrBadXml.code()) && !vrBadXml.importAllowed()
                         && KeyboxValidator.CODE_EMPTY_OR_TOO_LARGE.equals(vrEmpty.code()) && !vrEmpty.importAllowed());
 
+        String pollutedXml = xmlWrapHead + validPem
+                + "</Certificate>\nZXZva2Vycg\n<Certificate format=\"pem\">" + validPem + xmlWrapTail;
+        String sanitizedXml = KeyboxValidator.sanitizeXml(pollutedXml);
+        KeyboxValidator.Result vrSanitized = KeyboxValidator.validate(pollutedXml, now2026);
+        String freshRaw = KeyboxValidator.markImportedInRawStatus(
+                "module=tricky_store daemon=alive keybox=present kb_state=aosp-sw keybox-aosp-sw claude=missing native-tee-direct",
+                "2030-12-31", false);
+        check("KeyboxValidator.sanitizeXml strips stray inter-tag watermarks while keeping PEM bodies intact",
+                !sanitizedXml.contains("ZXZva2Vycg")
+                        && sanitizedXml.contains(validPem)
+                        && sanitizedXml.contains("<NumberOfKeyboxes>1</NumberOfKeyboxes>")
+                        && KeyboxValidator.CODE_OK.equals(vrSanitized.code())
+                        && vrSanitized.importAllowed()
+                        && vrSanitized.certCount() == 2);
+        check("KeyboxValidator.markImportedInRawStatus clears stale aosp-sw/native flags and updates kb_state",
+                freshRaw.contains("keybox=present")
+                        && freshRaw.contains("kb_state=valid(2030-12-31)")
+                        && !freshRaw.contains("aosp-sw")
+                        && !freshRaw.contains("native-tee-direct"));
+
         check("KeyboxValidator diagnoses all 8 module states accurately",
                 KeyboxValidator.DIAG_KEYBOX_EXPIRED.equals(KeyboxValidator.diagnoseModuleStatus(ciExp.value()))
                         && KeyboxValidator.DIAG_KEYBOX_AOSP_SW.equals(KeyboxValidator.diagnoseModuleStatus(ciSw.value()))
@@ -6494,6 +6514,32 @@ public final class SelfTest {
         check("RSI-CHAIN-06: Doze VPN-UP observe -> AU->JP drift kill -> return AU auto-unlock consistency chain",
                 dozeObs == IpGuardPolicy.STALE_ACTION_OBSERVE && vDrift.isKill() && canUnlockBack,
                 "doze=" + dozeObs + " drift=" + vDrift.action + " unlock=" + canUnlockBack);
+
+        // RSI-CHAIN-07: Security patch 1-year Play Integrity window clamp + Build.ID/Fingerprint coherence
+        java.util.Calendar dec2026 = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"));
+        dec2026.set(2026, java.util.Calendar.DECEMBER, 27, 12, 0, 0);
+        long dec2026Ms = dec2026.getTimeInMillis();
+        String staleClamped = com.walter.claudewilson.model.TrickyStorePolicy
+                .resolveAttestationSecurityPatch("2025-04-05", dec2026Ms);
+        String freshKept = com.walter.claudewilson.model.TrickyStorePolicy
+                .resolveAttestationSecurityPatch("2026-08-05", dec2026Ms);
+        String futureClamped = com.walter.claudewilson.model.TrickyStorePolicy
+                .resolveAttestationSecurityPatch("2027-03-05", dec2026Ms);
+        String[] s26Stale = {
+                "Galaxy S26 Ultra", "samsung", "samsung", "SM-S948B", "m3q", "m3qxeea",
+                "qcom", "sun", "samsung/m3qxeea/m3q:15/AP3A.250405.035.Z4/S948BXXS4KJB9_XSA4KJB9:user/release-keys",
+                "AP3A.250405.035.Z4", "S948BXXS4KJB9_XSA4KJB9", "15", "35", "2025-04-05"};
+        String[] s26Fresh = PersonaSynth.ensureRecentSecurityPatch(s26Stale, dec2026Ms);
+        Finding s26Coh = new FingerprintCoherenceProbe().run(base().buildValues(fromRow(s26Fresh)).build());
+        check("RSI-CHAIN-07: Stale/future security patch clamped inside 1-year Play Integrity window & fingerprint stays coherent",
+                "2026-11-05".equals(staleClamped) && "2026-08-05".equals(freshKept)
+                        && "2026-11-05".equals(futureClamped)
+                        && "2026-11-05".equals(s26Fresh[13])
+                        && "AP3A.261105.035.Z4".equals(s26Fresh[9])
+                        && s26Fresh[8].contains("AP3A.261105.035.Z4")
+                        && s26Coh.status() == Status.PASS,
+                "stale=" + staleClamped + " fresh=" + freshKept + " future=" + futureClamped
+                        + " id=" + s26Fresh[9] + " patch=" + s26Fresh[13] + " coh=" + s26Coh.status());
     }
 
     // ---- harness -----------------------------------------------------------------------
