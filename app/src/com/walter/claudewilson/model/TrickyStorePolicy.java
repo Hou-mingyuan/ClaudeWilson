@@ -85,6 +85,38 @@ public final class TrickyStorePolicy {
     }
 
     /**
+     * Ensures the security patch date written to Keystore2 attestation modules and persona build
+     * fields stays within Google Play Integrity's 1-year Android 13+ STRONG_INTEGRITY window
+     * (clamps stale >10-month-old or future dates to one month before {@code nowMs}).
+     */
+    public static String resolveAttestationSecurityPatch(String presetPatch, long nowMs) {
+        java.util.Calendar cal = java.util.Calendar.getInstance(
+                java.util.TimeZone.getTimeZone("UTC"));
+        cal.setTimeInMillis(nowMs > 0L ? nowMs : System.currentTimeMillis());
+        int nowTotalMonths = cal.get(java.util.Calendar.YEAR) * 12
+                + cal.get(java.util.Calendar.MONTH);
+        String trimmed = presetPatch == null ? "" : presetPatch.trim();
+        if (trimmed.matches("\\d{4}-\\d{2}-\\d{2}")) {
+            try {
+                int py = Integer.parseInt(trimmed.substring(0, 4));
+                int pm = Integer.parseInt(trimmed.substring(5, 7));
+                int pd = Integer.parseInt(trimmed.substring(8, 10));
+                if (pm >= 1 && pm <= 12 && pd >= 1 && pd <= 31) {
+                    int pTotalMonths = py * 12 + (pm - 1);
+                    int ageMonths = nowTotalMonths - pTotalMonths;
+                    if (ageMonths >= 0 && ageMonths <= 10) {
+                        return trimmed;
+                    }
+                }
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        int freshTotal = Math.max(2024 * 12, nowTotalMonths - 1);
+        return String.format(Locale.US, "%04d-%02d-05",
+                freshTotal / 12, (freshTotal % 12) + 1);
+    }
+
+    /**
      * Non-destructively merges spoofed model fields and active target packages into an existing
      * JingMatrix TEESimulator v4.0+ {@code config.json}:
      * <ul>

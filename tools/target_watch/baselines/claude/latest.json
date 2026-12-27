@@ -1,34 +1,33 @@
 {
   "schema_version": 1,
   "target_id": "claude",
-  "captured_at": "2026-12-26T16:57:13+09:00",
+  "captured_at": "2026-12-27T19:34:14+09:00",
   "meta": {
     "package": "com.anthropic.claude",
-    "version_code": 26122419,
-    "version_name": "1.261224.19",
+    "version_code": 26122519,
+    "version_name": "1.261225.19",
     "min_sdk": 32,
     "target_sdk": 37,
     "compile_sdk": 37,
     "apk_hashes": {
-      "_merged_arm64.apk": "59c395a6b8781705600582989c5569a9819b4445844616e4162351814ca8ac4b",
-      "base.apk": "0536602532753f74cfbbc7f831edf413d9379bf93ca2749f4462f6bda47a6289",
-      "split_config.arm64_v8a.apk": "6e45cd883940b952206392bc66905267273e0fd785751de7729169348adddfbc",
-      "split_config.es.apk": "05af1ebd30dbcf0ca9240f41e9377506691100b82b4d9f27a7ad31c69b6f4ec1",
-      "split_config.fil.apk": "f3a11533090bc39c4c94a312201ff4682d8079904c5272dfd6dbefeb0f0144d3",
-      "split_config.fr.apk": "86973fda778e3406421171bca2abec315b2cd417468ce3ec351542160eef9361",
-      "split_config.hi.apk": "67e1f01ba9f5342bcde14fc0f1571770070fd028d8b4a07f51e54f188342172e",
-      "split_config.in.apk": "7c27a842797b310952736b63d81157f367a369753558c94dd6022e804ddda11f",
-      "split_config.ja.apk": "4ada66fd2b1341a740c21741fdab58b800874a7a015dc57957168addbf729ee4",
-      "split_config.ko.apk": "d8ddf09c35542172130ab1a7177422dcf0dee9dec340c096ae3d691945e9e653",
-      "split_config.nl.apk": "a334b9370a2434002e4e9a68e50b211f01f06688b9585d69089c3965f2d329e9",
-      "split_config.pt.apk": "3848ac1cfbe9f447873fff8862f8921c8caada0e54347e899fa8c928e6105a0e",
-      "split_config.th.apk": "23ff2683a7b7b177aa1aa018b695b0f2cc883b295f5e37ec8eb2caaa9af87581",
-      "split_config.tl.apk": "e6fb0d77f955635ded433e98462bf59a18f9157966c4a56a1115434cad83f8a6",
-      "split_config.vi.apk": "9d16a1ee54269ef99940d1a8d2a760cbaefe51776828f1e9f5aefb4aa8bc3171",
-      "split_config.xxhdpi.apk": "e1cd3696972bdc7b6194e830323da71d3788b16bd2accfec189e65ea14af2bef",
-      "split_config.zh.apk": "7ed36840afae274d20ef3ddd684f0673f538227373a359c36d0a0d4fcb27852e"
+      "base.apk": "93dc21c5c5c0d602cb066989fc3d101b722c794286a9c0a7a090f50bde80202e",
+      "split_config.arm64_v8a.apk": "d7723c9619e833e82999933bb680b46ea36b2fb2d5b092325bc3f4e1ab120b27",
+      "split_config.es.apk": "d19ce34b4800a750edbd49bd4eba2edd2ff1e99534686470e69d5dcaf2ae6d14",
+      "split_config.fil.apk": "190819e3567206101b5300ec986b5511da5105d0a78c5023f3ed4ddfa26c030d",
+      "split_config.fr.apk": "f21809e23beb9994bef7daaf6ad1b4ea11338bfcbfe8503e646b66678e78776a",
+      "split_config.hi.apk": "2024ce1134446c6026919db25cadc653db890f5bae8d6386fc00e259e5e72f6d",
+      "split_config.in.apk": "962abd415830e54489cf7d3b22033459033f0b4b15ad1b6a66020a73bcdbb2ff",
+      "split_config.ja.apk": "bf8afdc48cf4539908a51846ba87994009e21e44e1851824cfeb8a8035ac53cb",
+      "split_config.ko.apk": "4d622e30ee03169bcf08375cccb7edadb2108085a8398c9db20e0cb47064851a",
+      "split_config.nl.apk": "c49192656188436256c4c82324328ec18f1517fdf1e9ddf7b448c1d51b1eeb45",
+      "split_config.pt.apk": "0d07dfa8e1f189b32e430707d67c16935314a7f0350d70b83bb1f6b82a9ce3cd",
+      "split_config.th.apk": "3b4f4cfbb781640594bd78a3d6839806b3661e04a6d493f96599239b8c8268f2",
+      "split_config.tl.apk": "449eaa1c5d24cae74ae7c300f9cd4df0e6f5afd7ef5303783687f9d7e1052c87",
+      "split_config.vi.apk": "b2a958c42b3ed877246e61b3018cef7f7329a1db55f3267b32ff5cd0d290efe3",
+      "split_config.xxhdpi.apk": "ebbcf6f4d6bb416f8deb585326b1952004a0b5e73b0921d1183fe164450a1bc9",
+      "split_config.zh.apk": "6fa4e7a94551f6c068b6db46f67902e56500f1340eb209c07d2161cc795e44f1"
     },
-    "apk_set_sha256": "10eab61903a284f3394a2fea7ce18df48556ea243104951c239a234eb86e006f"
+    "apk_set_sha256": "b88ae92b8254631a0b81f83a218077dcdbeeb9decd27d676f1055d592da33d14"
   },
   "manifest": {
     "permissions": [
@@ -127,7 +126,7 @@
     "component_count": 120
   },
   "dex": {
-    "dex_count": 14,
+    "dex_count": 7,
     "framework_apis": [
       "api:Landroid/app/LocaleManager;->getSystemLocales",
       "api:Landroid/bluetooth/BluetoothAdapter;->isOffloadedScanBatchingSupported",
@@ -291,25 +290,25 @@
     ],
     "sdks": {
       "datadog": {
-        "class_count": 106
+        "class_count": 53
       },
       "datatransport": {
-        "class_count": 10
+        "class_count": 5
       },
       "firebase": {
-        "class_count": 42
+        "class_count": 21
       },
       "gms_location": {
-        "class_count": 10
+        "class_count": 5
       },
       "play_billing": {
-        "class_count": 134
+        "class_count": 67
       },
       "play_integrity": {
-        "class_count": 4
+        "class_count": 2
       },
       "sentry": {
-        "class_count": 1206
+        "class_count": 602
       }
     },
     "meta_inf_versions": {}
@@ -350,7 +349,7 @@
         "paths": []
       },
       "librust_services.so": {
-        "size": 5666072,
+        "size": 5777568,
         "imports": [
           "__system_property_get",
           "getsockopt",

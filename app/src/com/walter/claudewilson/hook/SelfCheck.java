@@ -679,6 +679,11 @@ final class SelfCheck {
         StringBuilder out = new StringBuilder();
         HookEntry.debugProbeActive = true;
         try {
+            if ("attest_l2".equals(spec)) {
+                out.append("probe_attest_tee=").append(runInProcessAttestL2(false)).append('\n');
+                out.append("probe_attest_sb=").append(runInProcessAttestL2(true)).append('\n');
+                return out.toString();
+            }
             if ("shields".equals(spec)) {
                 // 1. Real 1200B GREASE QUIC Initial UDP probe -> must throw SocketTimeoutException
                 String greaseRes = "unblocked";
@@ -784,6 +789,124 @@ final class SelfCheck {
         } finally {
             HookEntry.debugProbeActive = false;
         }
+    }
+
+    private static String runInProcessAttestL2(boolean strongbox) {
+        String alias = "cw_sc_l2_" + (strongbox ? "sb_" : "tee_") + System.nanoTime();
+        try {
+            byte[] ch = new byte[32];
+            new java.security.SecureRandom().nextBytes(ch);
+            android.security.keystore.KeyGenParameterSpec.Builder b =
+                    new android.security.keystore.KeyGenParameterSpec.Builder(
+                            alias, android.security.keystore.KeyProperties.PURPOSE_SIGN)
+                            .setAlgorithmParameterSpec(new java.security.spec.ECGenParameterSpec("secp256r1"))
+                            .setDigests(android.security.keystore.KeyProperties.DIGEST_SHA256)
+                            .setAttestationChallenge(ch);
+            if (android.os.Build.VERSION.SDK_INT >= 31) {
+                b.setDevicePropertiesAttestationIncluded(true);
+            }
+            if (strongbox && android.os.Build.VERSION.SDK_INT >= 28) {
+                b.setIsStrongBoxBacked(true);
+            }
+            java.security.KeyPairGenerator g = java.security.KeyPairGenerator.getInstance(
+                    android.security.keystore.KeyProperties.KEY_ALGORITHM_EC, "AndroidKeyStore");
+            g.initialize(b.build());
+            g.generateKeyPair();
+            java.security.KeyStore ks = java.security.KeyStore.getInstance("AndroidKeyStore");
+            ks.load(null);
+            java.security.cert.Certificate[] chain = ks.getCertificateChain(alias);
+            StringBuilder subjects = new StringBuilder();
+            for (int i = 0; chain != null && i < chain.length; i++) {
+                if (i > 0) subjects.append(" -> ");
+                subjects.append(((java.security.cert.X509Certificate) chain[i])
+                        .getSubjectX500Principal().getName());
+            }
+            byte[] ext = chain != null && chain.length > 0
+                    ? ((java.security.cert.X509Certificate) chain[0])
+                            .getExtensionValue("1.3.6.1.4.1.11129.2.1.17")
+                    : null;
+            ks.deleteEntry(alias);
+            return "chain(" + (chain == null ? 0 : chain.length) + ")=" + subjects
+                    + " | " + parseAttestL2Ext(ext);
+        } catch (Throwable t) {
+            return "ERR:" + t.getClass().getSimpleName() + ":" + t.getMessage();
+        }
+    }
+
+    private static int[] derNext(byte[] d, int p) {
+        int tag = d[p++] & 0xff;
+        int cls = tag & 0xc0;
+        int num = tag & 0x1f;
+        if (num == 0x1f) {
+            num = 0;
+            int b;
+            do {
+                b = d[p++] & 0xff;
+                num = (num << 7) | (b & 0x7f);
+            } while ((b & 0x80) != 0);
+        }
+        int len = d[p++] & 0xff;
+        if ((len & 0x80) != 0) {
+            int n = len & 0x7f;
+            len = 0;
+            for (int i = 0; i < n; i++) len = (len << 8) | (d[p++] & 0xff);
+        }
+        return new int[]{cls, num, p, p + len};
+    }
+
+    private static int derInt(byte[] d, int s, int e) {
+        int v = 0;
+        for (int i = s; i < e; i++) v = (v << 8) | (d[i] & 0xff);
+        return v;
+    }
+
+    private static String parseAttestL2Ext(byte[] ext) {
+        if (ext == null) return "no-ext";
+        int[] outer = derNext(ext, 0);
+        int[] seq = derNext(ext, outer[2]);
+        int p = seq[2];
+        int[] f0 = derNext(ext, p); p = f0[3];
+        int[] f1 = derNext(ext, p); p = f1[3];
+        int[] f2 = derNext(ext, p); p = f2[3];
+        int[] f3 = derNext(ext, p); p = f3[3];
+        int[] f4 = derNext(ext, p); p = f4[3];
+        int[] f5 = derNext(ext, p); p = f5[3];
+        int[] sw = derNext(ext, p); p = sw[3];
+        int[] tee = derNext(ext, p);
+        StringBuilder sb = new StringBuilder();
+        sb.append("attSec=").append(derInt(ext, f1[2], f1[3]))
+                .append(" kmSec=").append(derInt(ext, f3[2], f3[3]));
+        String[] propNames = {"brand", "device", "product", "serial", "imei", "meid",
+                "manufacturer", "model", "vendor_patch", "boot_patch"};
+        int tp = tee[2];
+        while (tp < tee[3]) {
+            int[] t = derNext(ext, tp);
+            tp = t[3];
+            if (t[0] != 0x80) continue;
+            int[] inner = derNext(ext, t[2]);
+            if (t[1] == 704) {
+                int rp = inner[2];
+                int[] r0 = derNext(ext, rp); rp = r0[3];
+                int[] r1 = derNext(ext, rp); rp = r1[3];
+                int[] r2 = derNext(ext, rp);
+                sb.append(" locked=").append(r1[3] > r1[2] && ext[r1[2]] != 0)
+                        .append(" vboot=").append(derInt(ext, r2[2], r2[3]));
+            } else if (t[1] == 705) {
+                sb.append(" osVer=").append(derInt(ext, inner[2], inner[3]));
+            } else if (t[1] == 706) {
+                sb.append(" osPatch=").append(derInt(ext, inner[2], inner[3]));
+            } else if (t[1] >= 710 && t[1] <= 719) {
+                String nm = propNames[t[1] - 710];
+                if (t[1] == 718 || t[1] == 719) {
+                    sb.append(' ').append(nm).append('=').append(derInt(ext, inner[2], inner[3]));
+                } else {
+                    sb.append(' ').append(nm).append('=')
+                            .append(new String(ext, inner[2], inner[3] - inner[2],
+                                    java.nio.charset.StandardCharsets.UTF_8));
+                }
+            }
+        }
+        return sb.toString();
     }
 
     private interface Supplier {

@@ -1,36 +1,17 @@
 # 三目标（Claude / Duet / ChatGPT）采集项与 ClaudeWilson 处置动作长期对账表
 
-> **自动生成与长期维护**：由 `tools/target_watch/watch.py` 根据 `baselines/*/history/*.json`、`hook_coverage_registry.json`、`signal_glossary.json` 与 `backlog.json` 自动生成，最后更新：**2026-12-26T16:58:12+09:00**。  
+> **自动生成与长期维护**：由 `tools/target_watch/watch.py` 根据 `baselines/*/history/*.json`、`hook_coverage_registry.json`、`signal_glossary.json` 与 `backlog.json` 自动生成，最后更新：**2026-12-27T19:38:21+09:00**。  
 > **版本增量图例**：`🆕 vX.Y.Z` = **最新一版相对上一基线新增字段**；`🆕 vX.Y.Z (split首次)` = 因首次纳入 split APK（如 `arm64_v8a`）而补全的原生信号；`✓ vA.B.C` = 自 `vA.B.C` 基线起已存在；`—` = 当前最新版未检出。
 
 ## 0. 当前基线与版本演进总览
 
 | 目标 | 包名 | 上一基线 | 当前最新版 | 总信号数 | 本版新增 (`🆕`) | 本版移除 (`➖`) |
 |---|---|---|---|---|---|---|
-| `claude` | `com.anthropic.claude` | `v1.261218.19` (26121819) | `v1.261224.19` (26122419) | 265 | **2** | 2 |
-| `duet` | `com.anthropic.aibo` | `v1.261218.17` (26121817) | `v1.261223.17` (26122317) | 180 | **7** | 2 |
+| `claude` | `com.anthropic.claude` | `v1.261224.19` (26122419) | `v1.261225.19` (26122519) | 265 | **0** | 0 |
+| `duet` | `com.anthropic.aibo` | `v1.261223.17` (26122317) | `v1.261225.17` (26122517) | 180 | **0** | 0 |
 | `chatgpt` | `com.openai.chatgpt` | `v1.2026.300` (2630015) | `v1.2026.349` (2634921) | 323 | **41** | 2 |
 
 ## 1. 新版本新增字段速览（`🆕 New in Latest`）
-
-### `claude`：`v1.261218.19 (26121819)` → `v1.261224.19 (26122419)`
-
-| 新增字段 / 信号 | 采集源（静/动） | 使用场景 / 备注 | 来源标注 | ClaudeWilson 动作 |
-|---|---|---|---|---|
-| `TelephonyManager.getDataNetworkType` | `静态 · DEX` | 读取当前数据网络制式（5G NR / LTE 等），用于网络质量遥测 | 🆕 **`v1.261224.19`** | ⚪ `[已归档噪音]` |
-| `Store: shared_prefs/debug_secret_prefs_enc.xml` | `静态 · Store/SDK` | Claude / Duet 内部研发调试加密偏好文件（EncryptedSharedPreferences b91.c，正式版无身份写入，且数据清理已全量清除 shared_prefs） | 🆕 **`v1.261224.19`** | ⚪ `[已归档噪音]` · `DataClean.java` |
-
-### `duet`：`v1.261218.17 (26121817)` → `v1.261223.17 (26122317)`
-
-| 新增字段 / 信号 | 采集源（静/动） | 使用场景 / 备注 | 来源标注 | ClaudeWilson 动作 |
-|---|---|---|---|---|
-| `SensorManager.getAngleChange` | `静态 · DEX` | Compose UI 倾斜/视差动画（e99.bc_），非风控身份信号 | 🆕 **`v1.261223.17`** | ⚪ `[已归档噪音]` |
-| `SensorManager.getRotationMatrixFromVector` | `静态 · DEX` | Compose UI 旋转向量矩阵计算（e99.bc_），非风控身份信号 | 🆕 **`v1.261223.17`** | ⚪ `[已归档噪音]` |
-| `Debug.isDebuggerConnected` | `静态 · DEX` | 反调试检查：判断当前进程是否附加了 Java 调试器 | 🆕 **`v1.261223.17`** | 🟢 `[Hook-Java]` · `RootArtifactHooks.java` |
-| `Debug.waitingForDebugger` | `静态 · DEX` | 反调试检查：判断进程是否在等待调试器连接 | 🆕 **`v1.261223.17`** | 🟢 `[Hook-Java]` · `RootArtifactHooks.java` |
-| `RUN_USER_INITIATED_JOBS` | `静态 · Manifest` | Android 14+ 用户主动发起长时后台传输任务权限（如 PDF/附件下载，非风控指纹） | 🆕 **`v1.261223.17`** | ⚪ `[已归档噪音]` |
-| `query: com.android.providers.downloads` | `静态 · Manifest` | Android 系统下载文档提供器（SAF 文件/PDF 附件选择器读取，非设备指纹或风控采集） | 🆕 **`v1.261223.17`** | ⚪ `[已归档噪音]` |
-| `Store: shared_prefs/debug_secret_prefs_enc.xml` | `静态 · Store/SDK` | Claude / Duet 内部研发调试加密偏好文件（EncryptedSharedPreferences b91.c，正式版无身份写入，且数据清理已全量清除 shared_prefs） | 🆕 **`v1.261223.17`** | ⚪ `[已归档噪音]` · `DataClean.java` |
 
 ### `chatgpt`：`v1.2026.300 (2630015)` → `v1.2026.349 (2634921)`
 
@@ -82,24 +63,6 @@
 
 > 说明：`claude v1.261218.19` 将上一版硬编码调用迁入服务端 SHA-256 锁定反射清单（`h47.bc_`/`h47.c9`/`h47.bv` 513 opcodes），并非删除采集；以下信号由静态转入**动态反射 VM** 路径，原有 Xposed Hook 100% 继续生效。
 
-<details><summary>展开 `claude` 转入动态反射 VM 的全部 2 项信号（`v1.261218.19` → `v1.261224.19`）</summary>
-
-| 迁移信号 | 采集源（静/动） | 使用场景 / 备注 | 迁出版本 | ClaudeWilson 动作（持续生效） |
-|---|---|---|---|---|
-| `Settings.System.getString` | `动态 · 反射VM` *(SHA-256锁)* | 读取系统设置项（含 system_locales 语言配置） | 🔁 `v1.261224.19` 迁入VM | 🟢 `[Hook-Java]` · `IdentityHooks.java` |
-| `libc: fopen` | `动态 · 反射VM` *(SHA-256锁)* | Native C 标准库打开文件（读 /proc/* 或配置文件） | 🔁 `v1.261224.19` 迁入VM | 🟢 `[Hook-Native]` · `cwpersona.c`, `NativeHooks.java` |
-
-</details>
-
-<details><summary>展开 `duet` 转入动态反射 VM 的全部 2 项信号（`v1.261218.17` → `v1.261223.17`）</summary>
-
-| 迁移信号 | 采集源（静/动） | 使用场景 / 备注 | 迁出版本 | ClaudeWilson 动作（持续生效） |
-|---|---|---|---|---|
-| `Settings.System.getString` | `动态 · 反射VM` *(SHA-256锁)* | 读取系统设置项（含 system_locales 语言配置） | 🔁 `v1.261223.17` 迁入VM | 🟢 `[Hook-Java]` · `IdentityHooks.java` |
-| `libc: fopen` | `动态 · 反射VM` *(SHA-256锁)* | Native C 标准库打开文件（读 /proc/* 或配置文件） | 🔁 `v1.261223.17` 迁入VM | 🟢 `[Hook-Native]` · `cwpersona.c`, `NativeHooks.java` |
-
-</details>
-
 <details><summary>展开 `chatgpt` 转入动态反射 VM 的全部 2 项信号（`v1.2026.300` → `v1.2026.349`）</summary>
 
 | 迁移信号 | 采集源（静/动） | 使用场景 / 备注 | 迁出版本 | ClaudeWilson 动作（持续生效） |
@@ -111,7 +74,7 @@
 
 ## 2. 设备硬件与系统属性（Build & SystemProperties）
 
-| 采集项 / 信号 | 采集源（静/动） | 使用场景 / 备注 | claude (`v1.261224.19`) | duet (`v1.261223.17`) | chatgpt (`v1.2026.349`) | ClaudeWilson 动作 |
+| 采集项 / 信号 | 采集源（静/动） | 使用场景 / 备注 | claude (`v1.261225.19`) | duet (`v1.261225.17`) | chatgpt (`v1.2026.349`) | ClaudeWilson 动作 |
 |---|---|---|---|---|---|---|
 | `Build.VERSION.CODENAME` | `静态 · DEX` | 预览版代号（正式版恒为 REL），AndroidX 版本判断常用 | ✓ `v1.261113.19` | — | ✓ `v1.2026.300` | ⚪ `[已归档噪音]` · `HookContext.java` |
 | `Build.VERSION.INCREMENTAL` | `静态 · DEX` | 系统增量构建号，需与指纹末段保持一致 | ✓ `v1.261113.19` | ✓ `v1.261218.17` | ✓ `v1.2026.300` | 🟢 `[Hook-Java]` · `BuildHooks.java` |
@@ -161,7 +124,7 @@
 
 ## 3. SIM 卡与蜂窝运营商（Telephony & Subscription）
 
-| 采集项 / 信号 | 采集源（静/动） | 使用场景 / 备注 | claude (`v1.261224.19`) | duet (`v1.261223.17`) | chatgpt (`v1.2026.349`) | ClaudeWilson 动作 |
+| 采集项 / 信号 | 采集源（静/动） | 使用场景 / 备注 | claude (`v1.261225.19`) | duet (`v1.261225.17`) | chatgpt (`v1.2026.349`) | ClaudeWilson 动作 |
 |---|---|---|---|---|---|---|
 | `SubscriptionManager.getDefaultDataSubscriptionId` | `静态 · DEX` | 获取默认数据卡 subId（Voice SDK 切网门控句柄，不含地区身份） | ✓ `v1.261117.19` | — | ✓ `v1.2026.300` | ⚪ `[已归档噪音]` |
 | `SubscriptionManager.getDefaultSmsSubscriptionId` | `静态 · DEX` | 获取默认短信卡 subId，ChatGPT 短信相关能力辅助 | — | — | ✓ `v1.2026.300` | ⚪ `[已归档噪音]` |
@@ -170,7 +133,7 @@
 | `TelephonyManager.createForSubscriptionId` | `静态 · DEX` | 按默认数据卡 subId 创建 TelephonyManager 实例（创建后仍受 TelephonyHooks 拦截） | ✓ `v1.261117.19` | — | ✓ `v1.2026.300` | ⚪ `[已归档噪音]` |
 | `TelephonyManager.getCallState` | `静态 · DEX` | 监听系统通话状态（空闲/响铃/通话中），语音聊天中断与音频焦点控制 | — | — | ✓ `v1.2026.300` | ⚪ `[已归档噪音]` |
 | `TelephonyManager.getCardIdForDefaultEuicc` | `静态 · DEX` | Local eUICC card slot index integer; no carrier/region leak | ✓ `v1.261210.19` | — | — | ⚪ `[已归档噪音]` |
-| `TelephonyManager.getDataNetworkType` | `静态 · DEX` | 读取当前数据网络制式（5G NR / LTE 等），用于网络质量遥测 | 🆕 **`v1.261224.19`** | — | ✓ `v1.2026.300` | ⚪ `[已归档噪音]` |
+| `TelephonyManager.getDataNetworkType` | `静态 · DEX` | 读取当前数据网络制式（5G NR / LTE 等），用于网络质量遥测 | ✓ `v1.261224.19` | — | ✓ `v1.2026.300` | ⚪ `[已归档噪音]` |
 | `TelephonyManager.getManufacturerCode` | `静态 · DEX` | 读取设备 IMEI/MEID 制造商识别码（h47/g64.c5 与 getTypeAllocationCode 并列，已由 TelephonyHooks.java 覆写） | ✓ `v1.261218.19` | — | — | 🟢 `[Hook-Java]` · `TelephonyHooks.java` |
 | `TelephonyManager.getNetworkCountryIso` | `静态 · DEX` | 读取当前基站国家代码，检测跨境漫游或地区错配 | ✓ `v1.261113.19` | ✓ `v1.261218.17` | ✓ `v1.2026.300` | 🟢 `[Hook-Java]` · `TelephonyHooks.java` |
 | `TelephonyManager.getNetworkOperator` | `静态 · DEX` | 读取当前注册基站 MCC+MNC，校验拜访网络与 SIM 地区是否一致 | ✓ `v1.261113.19` | — | ✓ `v1.2026.300` | 🟢 `[Hook-Java]` · `TelephonyHooks.java` |
@@ -197,7 +160,7 @@
 
 ## 4. 身份、语言、时区、安装来源与 DRM（Identity & Locale）
 
-| 采集项 / 信号 | 采集源（静/动） | 使用场景 / 备注 | claude (`v1.261224.19`) | duet (`v1.261223.17`) | chatgpt (`v1.2026.349`) | ClaudeWilson 动作 |
+| 采集项 / 信号 | 采集源（静/动） | 使用场景 / 备注 | claude (`v1.261225.19`) | duet (`v1.261225.17`) | chatgpt (`v1.2026.349`) | ClaudeWilson 动作 |
 |---|---|---|---|---|---|---|
 | `LocaleManager.getApplicationLocales` | `静态 · DEX` | 读取单应用独立语言设置（API 33+），ChatGPT 区域与界面语言判定 | — | ✓ `v1.261218.17` | ✓ `v1.2026.300` | 🟢 `[Hook-Java]` · `IdentityHooks.java` |
 | `LocaleManager.getSystemLocales` | `静态 · DEX` | 读取系统级首选语言列表（API 33+），区域与语言一致性核心信号 | ✓ `v1.261113.19` | ✓ `v1.261218.17` | ✓ `v1.2026.300` | 🟢 `[Hook-Java]` · `IdentityHooks.java` |
@@ -228,7 +191,7 @@
 
 ## 5. 定位、Wi-Fi、蓝牙与传感器（Location, Wi-Fi, BLE & Sensors）
 
-| 采集项 / 信号 | 采集源（静/动） | 使用场景 / 备注 | claude (`v1.261224.19`) | duet (`v1.261223.17`) | chatgpt (`v1.2026.349`) | ClaudeWilson 动作 |
+| 采集项 / 信号 | 采集源（静/动） | 使用场景 / 备注 | claude (`v1.261225.19`) | duet (`v1.261225.17`) | chatgpt (`v1.2026.349`) | ClaudeWilson 动作 |
 |---|---|---|---|---|---|---|
 | `BluetoothAdapter.closeProfileProxy` | `静态 · DEX` | 释放蓝牙音频协议代理 | — | — | ✓ `v1.2026.300` | ⚪ `[已归档噪音]` |
 | `BluetoothAdapter.getBondedDevices` | `静态 · DEX` | 读取已配对蓝牙设备列表（蓝牙耳机路由 + 设备环境特征） | — | — | ✓ `v1.2026.300` | 🟢 `[Hook-Java]` · `BleHooks.java` |
@@ -237,10 +200,10 @@
 | `BluetoothDevice.getAddress` | `静态 · DEX` | 读取蓝牙设备 MAC 地址（合成配对设备已自带虚拟 MAC） | — | — | ✓ `v1.2026.300` | 🟢 `[Hook-Java]` · `BleHooks.java` |
 | `BluetoothDevice.getBluetoothClass` | `静态 · DEX` | 判断蓝牙设备类别（耳机/车载/外设，音频路由用） | — | — | ✓ `v1.2026.300` | ⚪ `[已归档噪音]` |
 | `BluetoothDevice.getName` | `静态 · DEX` | 读取配对蓝牙设备名称（语音选设备 + 环境特征） | — | — | ✓ `v1.2026.300` | 🟢 `[Hook-Java]` · `BleHooks.java` |
-| `SensorManager.getAngleChange` | `静态 · DEX` | Compose UI 倾斜/视差动画（e99.bc_），非风控身份信号 | ✓ `v1.261218.19` | 🆕 **`v1.261223.17`** | — | ⚪ `[已归档噪音]` |
+| `SensorManager.getAngleChange` | `静态 · DEX` | Compose UI 倾斜/视差动画（e99.bc_），非风控身份信号 | ✓ `v1.261218.19` | ✓ `v1.261223.17` | — | ⚪ `[已归档噪音]` |
 | `SensorManager.getDefaultSensor` | `静态 · DEX` | 获取指定类型传感器句柄 | ✓ `v1.261113.19` | ✓ `v1.261218.17` | ✓ `v1.2026.300` | ⚪ `[已归档噪音]` |
 | `SensorManager.getOrientation` | `静态 · DEX` | 根据旋转矩阵计算设备朝向角度（相机/AR/UI 方向用） | — | — | ✓ `v1.2026.300` | ⚪ `[已归档噪音]` |
-| `SensorManager.getRotationMatrixFromVector` | `静态 · DEX` | Compose UI 旋转向量矩阵计算（e99.bc_），非风控身份信号 | ✓ `v1.261218.19` | 🆕 **`v1.261223.17`** | ✓ `v1.2026.300` | ⚪ `[已归档噪音]` |
+| `SensorManager.getRotationMatrixFromVector` | `静态 · DEX` | Compose UI 旋转向量矩阵计算（e99.bc_），非风控身份信号 | ✓ `v1.261218.19` | ✓ `v1.261223.17` | ✓ `v1.2026.300` | ⚪ `[已归档噪音]` |
 | `SensorManager.getSensorList` | `静态 · DEX` | 枚举设备硬件传感器列表（改机型时 SensorHooks 按目标旗舰 SoC 对齐 mName/mVendor） | ✓ `v1.261127.19` | — | 🆕 **`v1.2026.349`** | 🟢 `[Hook-Java]` · `SensorHooks.java`, `PersonaSynth.java` |
 | `SensorManager.registerListener` | `静态 · DEX` | 注册加速度/陀螺仪/光感等传感器监听（区分真机与无传感器模拟器） | ✓ `v1.261113.19` | ✓ `v1.261218.17` | ✓ `v1.2026.300` | 🟢 `[Hook-Java]` · `SensorHooks.java` |
 | `SensorManager.remapCoordinateSystem` | `静态 · DEX` | 坐标系重映射（纯数学工具） | — | — | ✓ `v1.2026.300` | ⚪ `[已归档噪音]` |
@@ -260,7 +223,7 @@
 
 ## 6. 网络、VPN、代理与接口（Network & Connectivity）
 
-| 采集项 / 信号 | 采集源（静/动） | 使用场景 / 备注 | claude (`v1.261224.19`) | duet (`v1.261223.17`) | chatgpt (`v1.2026.349`) | ClaudeWilson 动作 |
+| 采集项 / 信号 | 采集源（静/动） | 使用场景 / 备注 | claude (`v1.261225.19`) | duet (`v1.261225.17`) | chatgpt (`v1.2026.349`) | ClaudeWilson 动作 |
 |---|---|---|---|---|---|---|
 | `ConnectivityManager.getActiveNetwork` | `静态 · DEX` | 获取当前活跃网络句柄，配合 NetworkCapabilities 判网 | ✓ `v1.261113.19` | ✓ `v1.261218.17` | ✓ `v1.2026.300` | ⚪ `[已归档噪音]` |
 | `ConnectivityManager.getAllNetworks` | `静态 · DEX` | 枚举所有活跃网络句柄（含检测并存的 VPN/蜂窝网络） | ✓ `v1.261207.19` | ✓ `v1.261218.17` | ✓ `v1.2026.300` | ⚪ `[已归档噪音]` |
@@ -289,7 +252,7 @@
 
 ## 7. Root、调试、ADB、路径与 Native `.so`（Root / Cloak / ELF）
 
-| 采集项 / 信号 | 采集源（静/动） | 使用场景 / 备注 | claude (`v1.261224.19`) | duet (`v1.261223.17`) | chatgpt (`v1.2026.349`) | ClaudeWilson 动作 |
+| 采集项 / 信号 | 采集源（静/动） | 使用场景 / 备注 | claude (`v1.261225.19`) | duet (`v1.261225.17`) | chatgpt (`v1.2026.349`) | ClaudeWilson 动作 |
 |---|---|---|---|---|---|---|
 | `PackageManager.getApplicationInfo` | `静态 · DEX` | 按包名查询应用元信息，常用于探测敏感包存在性 | ✓ `v1.261113.19` | ✓ `v1.261218.17` | ✓ `v1.2026.300` | 🟢 `[Hook-Java]` · `IdentityHooks.java` |
 | `PackageManager.getInstallSourceInfo` | `静态 · DEX` | 读取应用安装来源（API 30+，检查是否来自 Google Play 商店） | ✓ `v1.261113.19` | ✓ `v1.261218.17` | ✓ `v1.2026.300` | 🟢 `[Hook-Java]` · `IdentityHooks.java` |
@@ -298,8 +261,8 @@
 | `PackageManager.getPackageInfo` | `静态 · DEX` | 按包名查询应用版本/签名/是否安装，常用于探测 Root/LSPosed/Shizuku 管理器 | ✓ `v1.261113.19` | ✓ `v1.261218.17` | ✓ `v1.2026.300` | 🟢 `[Hook-Java]` · `IdentityHooks.java` |
 | `PackageManager.hasSystemFeature` | `静态 · DEX` | 查询设备硬件特性（StrongBox / 生物识别 / NFC / 摄像头等） | ✓ `v1.261113.19` | ✓ `v1.261218.17` | ✓ `v1.2026.300` | ⚪ `[已归档噪音]` |
 | `PackageManager.queryIntentActivities` | `静态 · DEX` | 按 Intent 查询可响应应用（分享面板 + 间接探测已装应用） | ✓ `v1.261113.19` | ✓ `v1.261218.17` | ✓ `v1.2026.300` | 🟢 `[Hook-Java]` · `IdentityHooks.java` |
-| `Debug.isDebuggerConnected` | `静态 · DEX` | 反调试检查：判断当前进程是否附加了 Java 调试器 | ✓ `v1.261113.19` | 🆕 **`v1.261223.17`** | ✓ `v1.2026.300` | 🟢 `[Hook-Java]` · `RootArtifactHooks.java` |
-| `Debug.waitingForDebugger` | `静态 · DEX` | 反调试检查：判断进程是否在等待调试器连接 | ✓ `v1.261113.19` | 🆕 **`v1.261223.17`** | ✓ `v1.2026.300` | 🟢 `[Hook-Java]` · `RootArtifactHooks.java` |
+| `Debug.isDebuggerConnected` | `静态 · DEX` | 反调试检查：判断当前进程是否附加了 Java 调试器 | ✓ `v1.261113.19` | ✓ `v1.261223.17` | ✓ `v1.2026.300` | 🟢 `[Hook-Java]` · `RootArtifactHooks.java` |
+| `Debug.waitingForDebugger` | `静态 · DEX` | 反调试检查：判断进程是否在等待调试器连接 | ✓ `v1.261113.19` | ✓ `v1.261223.17` | ✓ `v1.2026.300` | 🟢 `[Hook-Java]` · `RootArtifactHooks.java` |
 | `ParcelFileDescriptor.fromSocket` | `静态 · DEX` | h37/d0 case 18 将直连 Socket 转为 fd 供 RustSystem.socket(TCP_INFO) 探测【随 T1 getsockopt 一并攻克】 | ✓ `v1.261218.19` | — | — | 🟢 `[Hook-Native]` · `cwpersona.c` |
 | `ParcelFileDescriptor.getFd` | `静态 · DEX` | h37/d0 case 18 提取原生 fd 供 RustSystem.socket(TCP_INFO) 探测【随 T1 getsockopt 一并攻克】 | ✓ `v1.261218.19` | ✓ `v1.261218.17` | 🆕 **`v1.2026.349`** | 🟢 `[Hook-Native]` · `cwpersona.c` |
 | `Settings.Global.getInt` | `静态 · DEX` | 读取全局系统开关（含 adb_enabled USB 调试与开发者选项） | ✓ `v1.261113.19` | ✓ `v1.261218.17` | ✓ `v1.2026.300` | 🟢 `[Hook-Java]` · `RootArtifactHooks.java` |
@@ -350,7 +313,7 @@
 
 ## 8. 内置遥测 SDK 与本地持久化存储（SDKs & Local Stores）
 
-| 采集项 / 信号 | 采集源（静/动） | 使用场景 / 备注 | claude (`v1.261224.19`) | duet (`v1.261223.17`) | chatgpt (`v1.2026.349`) | ClaudeWilson 动作 |
+| 采集项 / 信号 | 采集源（静/动） | 使用场景 / 备注 | claude (`v1.261225.19`) | duet (`v1.261225.17`) | chatgpt (`v1.2026.349`) | ClaudeWilson 动作 |
 |---|---|---|---|---|---|---|
 | `SDK: bitdrift` | `静态 · Store/SDK` | Bitdrift 移动端可观测性 SDK（ChatGPT 内置实时遥测引擎） | — | — | ✓ `v1.2026.300` | 🔵 `[仅诊断/可重置]` · `ChatGptRiskCollector.java`, `ChatGptChecklist.java` |
 | `SDK: datadog` | `静态 · Store/SDK` | Datadog RUM 真实用户监控 SDK（持久化 anonymous_id 与网络事件） | ✓ `v1.261113.19` | ✓ `v1.261218.17` | ✓ `v1.2026.300` | 🔵 `[仅诊断/可重置]` · `ClaudeRiskCollector.java`, `ChatGptRiskCollector.java`, `DataClean.java` |
@@ -373,7 +336,7 @@
 | `Store: global_cookie_storage` | `静态 · Store/SDK` | ChatGPT 全局网络 Cookie 存储（_cfuvid / oai_sc / Play Integrity 前缀） | — | — | ✓ `v1.2026.300` | 🔵 `[仅诊断/可重置]` · `ChatGptRiskCollector.java`, `DataClean.java` |
 | `Store: global_cookie_storage.` | `静态 · Store/SDK` | ChatGPT 全局 Cookie 持久化分片文件 | — | — | ✓ `v1.2026.300` | 🔵 `[仅诊断/可重置]` · `ChatGptRiskCollector.java`, `DataClean.java` |
 | `Store: shared_prefs/app_prefs.xml` | `静态 · Store/SDK` | Claude 应用偏好与本地账号句柄/订阅等级缓存 | ✓ `v1.261113.19` | — | — | 🔵 `[仅诊断/可重置]` · `ClaudeRiskCollector.java`, `DataClean.java` |
-| `Store: shared_prefs/debug_secret_prefs_enc.xml` | `静态 · Store/SDK` | Claude / Duet 内部研发调试加密偏好文件（EncryptedSharedPreferences b91.c，正式版无身份写入，且数据清理已全量清除 shared_prefs） | 🆕 **`v1.261224.19`** | 🆕 **`v1.261223.17`** | — | ⚪ `[已归档噪音]` · `DataClean.java` |
+| `Store: shared_prefs/debug_secret_prefs_enc.xml` | `静态 · Store/SDK` | Claude / Duet 内部研发调试加密偏好文件（EncryptedSharedPreferences b91.c，正式版无身份写入，且数据清理已全量清除 shared_prefs） | ✓ `v1.261224.19` | ✓ `v1.261223.17` | — | ⚪ `[已归档噪音]` · `DataClean.java` |
 | `Store: shared_prefs/device_id_prefs.xml` | `静态 · Store/SDK` | Claude 本地设备 ID XML 持久化文件 | ✓ `v1.261113.19` | — | — | 🔵 `[仅诊断/可重置]` · `ClaudeRiskCollector.java`, `DataClean.java` |
 | `Store: shared_prefs/webview_profiles.xml` | `静态 · Store/SDK` | Claude 多账号隔离 WebView Profile 映射文件（IsolatedWebViewProfile，存账号 WebView profile ID，数据清理 pm clear 已完整清除） | ✓ `v1.261120.19` | ✓ `v1.261218.17` | — | 🔵 `[仅诊断/可重置]` · `DataClean.java` |
 | `Store: sift_queue` | `静态 · Store/SDK` | Sift 反欺诈风险指纹本地持久化队列（DataStore protobuf） | ✓ `v1.261113.19` | ✓ `v1.261218.17` | — | 🔵 `[仅诊断/可重置]` · `DataClean.java`, `TargetIdentityReset.java` |
@@ -383,7 +346,7 @@
 
 ## 9. 权限与 `<queries>` 包查询声明（Permissions & Queries）
 
-| 采集项 / 信号 | 采集源（静/动） | 使用场景 / 备注 | claude (`v1.261224.19`) | duet (`v1.261223.17`) | chatgpt (`v1.2026.349`) | ClaudeWilson 动作 |
+| 采集项 / 信号 | 采集源（静/动） | 使用场景 / 备注 | claude (`v1.261225.19`) | duet (`v1.261225.17`) | chatgpt (`v1.2026.349`) | ClaudeWilson 动作 |
 |---|---|---|---|---|---|---|
 | `ACCESS_COARSE_LOCATION` | `静态 · Manifest` | 粗略网络定位权限（敏感位置信号，配合 LocationHooks 伪装） | ✓ `v1.261113.19` | ✓ `v1.261218.17` | ✓ `v1.2026.300` | 🟢 `[Hook-Java]` · `LocationHooks.java`, `TargetPermissionCollector.java` |
 | `ACCESS_FINE_LOCATION` | `静态 · Manifest` | 精确 GPS 定位权限（敏感位置信号，配合 LocationHooks 伪装） | ✓ `v1.261113.19` | ✓ `v1.261218.17` | ✓ `v1.2026.300` | 🟢 `[Hook-Java]` · `LocationHooks.java`, `TargetPermissionCollector.java` |
@@ -422,7 +385,7 @@
 | `RECEIVE_BOOT_COMPLETED` | `静态 · Manifest` | 开机后恢复定时任务/推送监听 | ✓ `v1.261113.19` | ✓ `v1.261218.17` | ✓ `v1.2026.300` | ⚪ `[已归档噪音]` |
 | `RECORD_AUDIO` | `静态 · Manifest` | 麦克风录音权限（语音对话功能） | ✓ `v1.261113.19` | ✓ `v1.261218.17` | ✓ `v1.2026.300` | ⚪ `[已归档噪音]` |
 | `REQUEST_PASSWORD_COMPLEXITY` | `静态 · Manifest` | Screen lock complexity capability check in Lh32 integrity VM; non-persona | ✓ `v1.261210.19` | — | — | ⚪ `[已归档噪音]` |
-| `RUN_USER_INITIATED_JOBS` | `静态 · Manifest` | Android 14+ 用户主动发起长时后台传输任务权限（如 PDF/附件下载，非风控指纹） | ✓ `v1.261211.19` | 🆕 **`v1.261223.17`** | — | ⚪ `[已归档噪音]` |
+| `RUN_USER_INITIATED_JOBS` | `静态 · Manifest` | Android 14+ 用户主动发起长时后台传输任务权限（如 PDF/附件下载，非风控指纹） | ✓ `v1.261211.19` | ✓ `v1.261223.17` | — | ⚪ `[已归档噪音]` |
 | `SEND_SMS` | `静态 · Manifest` | 短信发送集成权限（ChatGPT 助手动作） | — | — | ✓ `v1.2026.300` | ⚪ `[已归档噪音]` |
 | `USE_BIOMETRIC` | `静态 · Manifest` | 生物识别（指纹/面容）解锁权限 | ✓ `v1.261113.19` | ✓ `v1.261218.17` | ✓ `v1.2026.300` | ⚪ `[已归档噪音]` |
 | `USE_FINGERPRINT` | `静态 · Manifest` | 旧版指纹解锁权限 | — | — | ✓ `v1.2026.300` | ⚪ `[已归档噪音]` |
@@ -440,7 +403,6 @@
 | `com.google.android.finsky.permission.BIND_GET_INSTALL_REFERRER_SERVICE` | `静态 · Manifest` | 查询 Google Play 安装归因服务权限（现已由 IdentityHooks 覆写为 Play 商店自然归因） | ✓ `v1.261113.19` | ✓ `v1.261218.17` | ✓ `v1.2026.300` | 🟢 `[Hook-Java]` · `IdentityHooks.java` |
 | `com.google.android.gms.permission.AD_ID` | `静态 · Manifest` | 读取 Google 广告标识符权限（ChatGPT 已调用 AdvertisingIdClient，现已由 IdentityHooks 按人设派生虚拟 UUID 覆写） | — | — | ✓ `v1.2026.300` | 🟢 `[Hook-Java]` · `IdentityHooks.java`, `PersonaSynth.java` |
 | `com.openai.chatgpt.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` | `静态 · Manifest` | AndroidX 内部动态广播隔离签名权限（非采集） | — | — | ✓ `v1.2026.300` | ⚪ `[已归档噪音]` |
-| `query: com.android.providers.downloads` | `静态 · Manifest` | Android 系统下载文档提供器（SAF 文件/PDF 附件选择器读取，非设备指纹或风控采集） | ✓ `v1.261113.19` | 🆕 **`v1.261223.17`** | — | ⚪ `[已归档噪音]` |
 | `query: com.google.android.gms.tflite_dynamite` | `静态 · Manifest` | GMS TensorFlow Lite 动态模块查询（本地端侧推理组件） | — | — | 🆕 **`v1.2026.349`** | ⚪ `[已归档噪音]` |
 | `query: com.samsung.android.app.notes` | `静态 · Manifest` | ChatGPT Dots 三星笔记连接器可见性查询 | — | — | 🆕 **`v1.2026.349`** | ⚪ `[已归档噪音]` |
 | `query: com.samsung.android.app.reminder` | `静态 · Manifest` | ChatGPT Dots 三星提醒连接器可见性查询 | — | — | 🆕 **`v1.2026.349`** | ⚪ `[已归档噪音]` |
@@ -451,7 +413,7 @@
 | `query: com.viber.voip` | `静态 · Manifest` | ChatGPT 分享/消息连接器包可见性声明（Viber） | — | — | 🆕 **`v1.2026.349`** | ⚪ `[已归档噪音]` |
 | `query: com.zing.zalo` | `静态 · Manifest` | ChatGPT 分享/消息连接器包可见性声明（Zalo） | — | — | 🆕 **`v1.2026.349`** | ⚪ `[已归档噪音]` |
 | `android.permission.health.*` *(折叠)* | `静态 · Manifest` | Health Connect 健康数据集成权限（步数/心率/睡眠等），非设备风控指纹 | ✓ (41 项) | — | ✓ (43 项) | ⚪ `[业务权限，无需伪装]` |
-| `<queries>` 系统/Google 组件 *(折叠)* | `静态 · Manifest` | 声明对 Play Store / GMS / Chrome / ART / Conscrypt / HealthData 等系统包可见性 | ✓ (15 项) | ✓ (15 项) | ✓ (11 项) | 🔵 `[如新增敏感包将自动单独展开]` |
+| `<queries>` 系统/Google 组件 *(折叠)* | `静态 · Manifest` | 声明对 Play Store / GMS / Chrome / ART / Conscrypt / HealthData 等系统包可见性 | ✓ (16 项) | ✓ (16 项) | ✓ (11 项) | 🔵 `[如新增敏感包将自动单独展开]` |
 | `<queries>` 第三方常用 App *(折叠)* | `静态 · Manifest` | 声明对 WhatsApp / Telegram / Line / Kakao / 1Password / Spotify / Uber 等分享或调起目标可见性 | ✓ (1 项) | ✓ (3 项) | ✓ (28 项) | 🔵 `[业务分享/调起，新增将单独展开]` |
 
 ## 10. 历史基线审计台账（Version Ledger）
@@ -467,7 +429,9 @@
 | `claude` | `1.261211.19` | `26121119` | `32/37/37` | 306 | 2026-12-13T22:11:50+11:00 |
 | `claude` | `1.261218.19` | `26121819` | `32/37/37` | 265 | 2026-12-22T00:21:07-05:00 |
 | `claude` | `1.261224.19` | `26122419` | `32/37/37` | 265 | 2026-12-26T16:57:13+09:00 |
+| `claude` | `1.261225.19` | `26122519` | `32/37/37` | 265 | 2026-12-27T19:34:14+09:00 |
 | `duet` | `1.261218.17` | `26121817` | `32/37/37` | 175 | 2026-12-22T21:46:09-05:00 |
 | `duet` | `1.261223.17` | `26122317` | `32/37/37` | 180 | 2026-12-26T16:57:19+09:00 |
+| `duet` | `1.261225.17` | `26122517` | `32/37/37` | 180 | 2026-12-27T19:34:12+09:00 |
 | `chatgpt` | `1.2026.300` | `2630015` | `32/37/37` | 284 | 2026-11-19T15:21:49+11:00 |
 | `chatgpt` | `1.2026.349` | `2634921` | `32/37/37` | 323 | 2026-12-22T21:46:12-05:00 |

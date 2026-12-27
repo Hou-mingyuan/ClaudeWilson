@@ -611,14 +611,60 @@ final class PersonaEditSheets {
     // =========================================================================
     // 3. DEVICE & CSC WORKBENCH SHEET (默认: 仅 Hook 零重启 / 可选: 整机属性软重启)
     // =========================================================================
-    static void showDeviceCscSheet(final Context ctx, final Regions.R region,
-                                   final String[][] presets, final String[] selfRow,
-                                   final int currentPresetIdx, final boolean hasOverride,
-                                   final boolean currentHookOnly, final String[] customRow,
-                                   final List<CscOption> cscOptions, final String currentHwTag,
-                                   final DeviceCallback callback) {
-        showDeviceCscSheet(ctx, region, presets, selfRow, currentPresetIdx, hasOverride,
-                currentHookOnly, customRow, cscOptions, currentHwTag, "", null, callback);
+    static final class DeviceDraft {
+        final int selectedIdx;
+        final boolean hookOnly;
+        final String[] customFields;
+
+        DeviceDraft(int selectedIdx, boolean hookOnly, String[] customFields) {
+            this.selectedIdx = selectedIdx;
+            this.hookOnly = hookOnly;
+            this.customFields = customFields;
+        }
+    }
+
+    static final class DeviceSheetHandle {
+        private final Dialog dialog;
+        private final Consumer<String> keyboxUpdater;
+        private final java.util.function.BooleanSupplier spoofSelected;
+        private Runnable onDismiss;
+
+        DeviceSheetHandle(Dialog dialog, Consumer<String> keyboxUpdater,
+                          java.util.function.BooleanSupplier spoofSelected) {
+            this.dialog = dialog;
+            this.keyboxUpdater = keyboxUpdater;
+            this.spoofSelected = spoofSelected;
+            if (dialog != null) {
+                dialog.setOnDismissListener(d -> {
+                    Runnable cb = onDismiss;
+                    if (cb != null) cb.run();
+                });
+            }
+        }
+
+        void onDismiss(Runnable cb) {
+            this.onDismiss = cb;
+        }
+
+        boolean isShowing() {
+            return dialog != null && dialog.isShowing();
+        }
+
+        boolean isSpoofSelected() {
+            return isShowing() && spoofSelected != null && spoofSelected.getAsBoolean();
+        }
+
+        boolean refreshKeybox(String freshRaw) {
+            if (!isShowing() || keyboxUpdater == null) return false;
+            keyboxUpdater.accept(freshRaw);
+            return true;
+        }
+
+        void dismiss() {
+            if (isShowing()) {
+                dialog.dismiss();
+            }
+        }
     }
 
     static void showDeviceCscSheet(final Context ctx, final Regions.R region,
@@ -626,17 +672,33 @@ final class PersonaEditSheets {
                                    final int currentPresetIdx, final boolean hasOverride,
                                    final boolean currentHookOnly, final String[] customRow,
                                    final List<CscOption> cscOptions, final String currentHwTag,
-                                   final String keyboxRaw,
-                                   final Consumer<Boolean> onOpenKeybox,
                                    final DeviceCallback callback) {
-        if (ctx == null || selfRow == null || callback == null) return;
+        showDeviceCscSheet(ctx, region, presets, selfRow, currentPresetIdx, hasOverride,
+                currentHookOnly, customRow, cscOptions, currentHwTag, "", null, null, callback);
+    }
+
+    static DeviceSheetHandle showDeviceCscSheet(final Context ctx, final Regions.R region,
+                                   final String[][] presets, final String[] selfRow,
+                                   final int currentPresetIdx, final boolean hasOverride,
+                                   final boolean currentHookOnly, final String[] customRow,
+                                   final List<CscOption> cscOptions, final String currentHwTag,
+                                   final String keyboxRaw,
+                                   final Consumer<DeviceDraft> onOpenKeybox,
+                                   final DeviceDraft initialDraft,
+                                   final DeviceCallback callback) {
+        if (ctx == null || selfRow == null || callback == null) return null;
+
+        final String[] liveKeyboxRaw = new String[]{keyboxRaw == null ? "" : keyboxRaw};
 
         // Index 0 = selfDevice, 1..N = presets[0..N-1], -1 = custom
         final int[] selectedIdx = new int[]{
-                !hasOverride ? 0 : (customRow != null ? -1 : currentPresetIdx)};
+                initialDraft != null
+                        ? initialDraft.selectedIdx
+                        : (!hasOverride ? 0 : (customRow != null ? -1 : currentPresetIdx))};
         // Default tier is Hook-Only Instant (zero reboot, safe for temporary root).
         // Preserve System Properties choice only if the user already had an active non-hookOnly override.
-        final boolean[] hookOnly = new boolean[]{!hasOverride || currentHookOnly};
+        final boolean[] hookOnly = new boolean[]{
+                initialDraft != null ? initialDraft.hookOnly : (!hasOverride || currentHookOnly)};
         final String[] activeBrand = new String[]{"ALL"};
         final String[] searchQuery = new String[]{""};
         final boolean[] cscOpen = new boolean[]{false};
@@ -715,13 +777,23 @@ final class PersonaEditSheets {
         final String hostRel = PersonaSynth.sdkForRelease(android.os.Build.VERSION.RELEASE) > 0
                 ? android.os.Build.VERSION.RELEASE.trim()
                 : PersonaSynth.releaseForSdk(android.os.Build.VERSION.SDK_INT);
-        final String[] cBrand = new String[]{baseCustom[2]};
-        final String[] cModel = new String[]{baseCustom[3]};
-        final String[] cDev = new String[]{baseCustom[4]};
-        final String[] cProd = new String[]{baseCustom[5]};
+        final String[] cBrand = new String[]{
+                initialDraft != null && initialDraft.customFields != null && initialDraft.customFields.length >= 5
+                        ? initialDraft.customFields[0] : baseCustom[2]};
+        final String[] cModel = new String[]{
+                initialDraft != null && initialDraft.customFields != null && initialDraft.customFields.length >= 5
+                        ? initialDraft.customFields[1] : baseCustom[3]};
+        final String[] cDev = new String[]{
+                initialDraft != null && initialDraft.customFields != null && initialDraft.customFields.length >= 5
+                        ? initialDraft.customFields[2] : baseCustom[4]};
+        final String[] cProd = new String[]{
+                initialDraft != null && initialDraft.customFields != null && initialDraft.customFields.length >= 5
+                        ? initialDraft.customFields[3] : baseCustom[5]};
         final String[] cRel = new String[]{
-                baseCustom[11] != null && PersonaSynth.sdkForRelease(baseCustom[11]) > 0
-                        ? baseCustom[11].trim() : hostRel};
+                initialDraft != null && initialDraft.customFields != null && initialDraft.customFields.length >= 5
+                        ? initialDraft.customFields[4]
+                        : (baseCustom[11] != null && PersonaSynth.sdkForRelease(baseCustom[11]) > 0
+                                ? baseCustom[11].trim() : hostRel)};
 
         final Runnable[] render = new Runnable[1];
         render[0] = () -> {
@@ -874,8 +946,14 @@ final class PersonaEditSheets {
             // Linked Hardware Attestation Key child row (directly coupled to model spoofing)
             if (onOpenKeybox != null) {
                 final boolean willSpoof = selectedIdx[0] != 0;
-                int kbCol = KeyboxSheets.statusColor(keyboxRaw, willSpoof);
-                String kbLbl = KeyboxSheets.shortLabel(keyboxRaw, willSpoof);
+                String curKbRaw = liveKeyboxRaw[0];
+                String kbStateTok = com.walter.claudewilson.model.KeyboxValidator.extractField(curKbRaw, "kb_state");
+                boolean importedPendingApply = willSpoof && !hasOverride
+                        && (kbStateTok.startsWith("valid") || kbStateTok.startsWith("expiring"));
+                int kbCol = importedPendingApply ? GREEN : KeyboxSheets.statusColor(curKbRaw, willSpoof);
+                String kbLbl = importedPendingApply
+                        ? Lang.t("已导入 · 点击下方应用", "Imported · tap apply below", "導入済・下で適用")
+                        : KeyboxSheets.shortLabel(curKbRaw, willSpoof);
                 boolean kbAlert = willSpoof && (kbCol == RED || kbCol == AMBER);
 
                 LinearLayout kbRow = new LinearLayout(ctx);
@@ -911,8 +989,10 @@ final class PersonaEditSheets {
                 kbRow.addView(kbStat);
 
                 kbRow.setOnClickListener(v -> {
-                    dialog.dismiss();
-                    onOpenKeybox.accept(willSpoof);
+                    String[] customSnap = selectedIdx[0] == -1
+                            ? new String[]{cBrand[0], cModel[0], cDev[0], cProd[0], cRel[0]}
+                            : null;
+                    onOpenKeybox.accept(new DeviceDraft(selectedIdx[0], hookOnly[0], customSnap));
                 });
                 pinnedHost.addView(kbRow);
             }
@@ -1029,6 +1109,14 @@ final class PersonaEditSheets {
         }));
         render[0].run();
         presentBottomSheet(ctx, dialog, sheet);
+        return new DeviceSheetHandle(dialog, freshRaw -> {
+            liveKeyboxRaw[0] = freshRaw == null ? "" : freshRaw;
+            if (dialog.isShowing()) {
+                final int scrollY = sv.getScrollY();
+                render[0].run();
+                sv.post(() -> sv.scrollTo(0, scrollY));
+            }
+        }, () -> selectedIdx[0] != 0);
     }
 
     // =========================================================================

@@ -264,7 +264,16 @@ final class PersonaPanel extends UiSection {
         if (pin != null && pin.length == 4) {
             String[] applied = PersonaSalt.applyBuildPin(baseRow, pin[0], pin[1], pin[2], pin[3]);
             if (applied != null) {
-                return applied;
+                String[] fresh = PersonaSynth.ensureRecentSecurityPatch(
+                        applied, System.currentTimeMillis());
+                if (fresh != applied) {
+                    persona.putBuildPin(user, modelId, fresh);
+                    if (persona.hasDeviceOverride(user)) {
+                        TrickyStoreSync.syncAsync(fresh,
+                                actions != null ? actions::onKeystoreSynced : null);
+                    }
+                }
+                return fresh;
             }
         }
         if (persona.saltVersion(user) <= PersonaSalt.SALT_V1) {
@@ -275,7 +284,8 @@ final class PersonaPanel extends UiSection {
         }
         String[] crossed = PersonaSynth.cross(baseRow, crossSeed);
         String[] aligned = alignToHost(crossed, profileSeed);
-        String[] finalDv = taggedForRegion(aligned, region);
+        String[] finalDv = PersonaSynth.ensureRecentSecurityPatch(
+                taggedForRegion(aligned, region), System.currentTimeMillis());
         persona.putBuildPin(user, modelId, finalDv);
         return finalDv;
     }
@@ -1259,9 +1269,7 @@ final class PersonaPanel extends UiSection {
                 || com.walter.claudewilson.model.KeyboxValidator.DIAG_MODULE_MISSING.equals(kmDiag)
                 || com.walter.claudewilson.model.KeyboxValidator.DIAG_TIER2_MISMATCH.equals(kmDiag));
         boolean devHookOnly = devTarget && persona.deviceHookOnly(user);
-        String modelActualBase = devHookOnly
-                ? dv[3] + " · " + Lang.t("Hook", "Hook", "Hook")
-                : liveModel;
+        String modelActualBase = devHookOnly ? dv[3] : liveModel;
         String modelActual = kmAlert
                 ? modelActualBase + " · " + Lang.t("证明异常", "Key alert", "証明異常")
                 : modelActualBase;
@@ -1287,10 +1295,28 @@ final class PersonaPanel extends UiSection {
 
         String[] hw = Regions.hwTag();
         String cscTarget = persona.csc(user);
-        String cscExpected = !hasPersona ? dash : cscTarget != null ? cscTarget : hw[0];
-        int cscStatus = !hasPersona ? -1 : tagKey(cscExpected).equals(tagKey(hw[0])) ? 1 : 0;
+        boolean samsungCscHook = (dv != null && dv.length > 2 && "samsung".equalsIgnoreCase(dv[2]))
+                || !empty(DeviceSignals.getprop("ro.csc.sales_code"))
+                || !empty(DeviceSignals.getprop("ro.csc.country_code"))
+                || !empty(DeviceSignals.getprop("ril.product_code"));
+        String hookCsc = null;
+        if (hasPersona && hookChannel && cscTarget == null && !empty(iso) && !dash.equals(iso)) {
+            if (samsungCscHook) {
+                String mappedCsc = Regions.cscFor(iso);
+                hookCsc = !empty(mappedCsc) ? mappedCsc : iso.toUpperCase(java.util.Locale.ROOT);
+            } else if (!empty(DeviceSignals.getprop("ro.miui.region"))) {
+                hookCsc = iso.toUpperCase(java.util.Locale.ROOT);
+            }
+        }
+        String cscExpected = !hasPersona ? dash
+                : hookCsc != null ? hookCsc
+                : cscTarget != null ? cscTarget : hw[0];
+        String cscActual = hookCsc != null ? hookCsc : hw[0];
+        int cscStatus = !hasPersona ? -1
+                : hookCsc != null ? (targetLive ? 1 : -3)
+                : tagKey(cscExpected).equals(tagKey(hw[0])) ? 1 : 0;
         addField(devFields, Lang.t("区域标记/CSC", "region tag/CSC", "地域タグ/CSC"),
-                cscExpected, hw[0], cscStatus, hasPersona, true, openDev);
+                cscExpected, cscActual, cscStatus, hasPersona, true, openDev);
 
         String isoUpper = iso.toUpperCase(java.util.Locale.ROOT);
         boolean regionOn = hasPersona && (!(getBaseContext() instanceof Dashboard)
@@ -2603,23 +2629,65 @@ final class PersonaPanel extends UiSection {
         });
     }
 
+    private PersonaEditSheets.DeviceDraft pendingDeviceDraft;
+    private PersonaEditSheets.DeviceSheetHandle activeDeviceSheet;
+    private String activeDeviceSheetKeyboxRaw;
+
     private void openDeviceCscSheet() {
+        pendingDeviceDraft = null;
+        openDeviceCscSheetWithDraft(null, null);
+    }
+
+    boolean isDeviceSheetSpoofSelected() {
+        return activeDeviceSheet != null && activeDeviceSheet.isSpoofSelected();
+    }
+
+    boolean reopenPendingDeviceDraftIfAny(String freshKeyboxRaw) {
+        PersonaEditSheets.DeviceDraft draft = pendingDeviceDraft;
+        pendingDeviceDraft = null;
+        if (activeDeviceSheet != null && activeDeviceSheet.isShowing()) {
+            activeDeviceSheetKeyboxRaw = freshKeyboxRaw;
+            boolean spoofSel = activeDeviceSheet.isSpoofSelected()
+                    || (draft != null && draft.selectedIdx != 0);
+            activeDeviceSheet.refreshKeybox(freshKeyboxRaw);
+            return spoofSel;
+        }
+        if (draft == null || draft.selectedIdx == 0) {
+            return false;
+        }
+        openDeviceCscSheetWithDraft(draft, freshKeyboxRaw);
+        return true;
+    }
+
+    private void openDeviceCscSheetWithDraft(final PersonaEditSheets.DeviceDraft initialDraft,
+                                             final String overrideKeyboxRaw) {
         if (!hooksForInjection()) return;
         final String user = currentUser.get();
         if (!com.walter.claudewilson.model.ShellQuote.numeric(user)) return;
+        if (activeDeviceSheet != null && activeDeviceSheet.isShowing()) {
+            activeDeviceSheet.dismiss();
+        }
         final Regions.R region = regionIdx >= 0 ? Regions.ALL.get(regionIdx) : null;
         final String aid = persona.aid(user);
         final String[] hw = Regions.hwTag();
         final java.util.List<PersonaEditSheets.CscOption> cscOpts = buildCscOptions(region, hw[0]);
-        final String kmRaw = currentKeystoreModuleRaw();
-        PersonaEditSheets.showDeviceCscSheet(
+        final String kmRaw = overrideKeyboxRaw != null && !overrideKeyboxRaw.isEmpty()
+                ? overrideKeyboxRaw : currentKeystoreModuleRaw();
+        activeDeviceSheetKeyboxRaw = kmRaw;
+        final PersonaEditSheets.DeviceSheetHandle handle = PersonaEditSheets.showDeviceCscSheet(
                 this, region, devices(), selfDevice(),
                 persona.device(user), persona.hasDeviceOverride(user),
                 persona.deviceHookOnly(user), persona.customDevice(user),
                 cscOpts, hw[0],
                 kmRaw,
-                selectedSpoofed -> KeyboxSheets.show(this, kmRaw, selectedSpoofed,
-                        actions != null ? actions::openKeyboxImport : null),
+                draft -> {
+                    pendingDeviceDraft = (draft != null && draft.selectedIdx != 0) ? draft : null;
+                    String latestKb = activeDeviceSheetKeyboxRaw != null && !activeDeviceSheetKeyboxRaw.isEmpty()
+                            ? activeDeviceSheetKeyboxRaw : currentKeystoreModuleRaw();
+                    KeyboxSheets.show(this, latestKb, draft != null && draft.selectedIdx != 0,
+                            actions != null ? actions::openKeyboxImport : null);
+                },
+                initialDraft,
                 new PersonaEditSheets.DeviceCallback() {
                     @Override public void onSelectPreset(int presetIndex, boolean hookOnly) {
                         boolean wasSystem = persona.hasDeviceOverride(user)
@@ -2700,6 +2768,16 @@ final class PersonaPanel extends UiSection {
                         sysWrite(script);
                     }
                 });
+        activeDeviceSheet = handle;
+        if (handle != null) {
+            handle.onDismiss(() -> {
+                if (activeDeviceSheet == handle) {
+                    activeDeviceSheet = null;
+                    activeDeviceSheetKeyboxRaw = null;
+                    pendingDeviceDraft = null;
+                }
+            });
+        }
     }
 
     private java.util.List<PersonaEditSheets.CscOption> buildCscOptions(Regions.R r, String src) {

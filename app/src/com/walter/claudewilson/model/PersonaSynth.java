@@ -79,6 +79,30 @@ public final class PersonaSynth {
         return out;
     }
 
+    /**
+     * Clamps a stale (>10-month-old) or future security patch on a 14-field device row into a
+     * Play Integrity STRONG_INTEGRITY-safe recent date while keeping dotted AOSP {@code Build.ID}
+     * and {@code Build.FINGERPRINT} coherent with {@code SECURITY_PATCH}.
+     */
+    public static String[] ensureRecentSecurityPatch(String[] device, long nowMs) {
+        if (device == null || device.length < 14) {
+            return device;
+        }
+        String fresh = TrickyStorePolicy.resolveAttestationSecurityPatch(device[13], nowMs);
+        if (fresh.equals(device[13])) {
+            return device;
+        }
+        String[] out = device.clone();
+        out[13] = fresh;
+        String id = out[9];
+        if (id != null && id.matches("[A-Z0-9]{4}\\.\\d{6}\\.\\d{3}(?:\\.[A-Za-z0-9]+)?")) {
+            String yymmdd = fresh.substring(2, 4) + fresh.substring(5, 7) + fresh.substring(8, 10);
+            out[9] = id.substring(0, 5) + yymmdd + id.substring(11);
+        }
+        out[8] = fingerprint(out[2], out[5], out[4], out[11], out[9], out[10]);
+        return out;
+    }
+
     /** Canonical Android release string for an API level (33..37). */
     public static String releaseForSdk(int sdkInt) {
         switch (sdkInt) {

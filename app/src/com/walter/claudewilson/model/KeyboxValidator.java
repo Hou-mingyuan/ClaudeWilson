@@ -78,12 +78,132 @@ public final class KeyboxValidator {
         }
     }
 
+    /**
+     * Strips stray non-XML text (such as channel watermarks injected between {@code </Certificate>}
+     * and {@code <Certificate>} tags) while preserving every XML tag, comment, and leaf text body
+     * ({@code PrivateKey}, {@code Certificate}, {@code NumberOfKeyboxes}, {@code NumberOfCertificates})
+     * byte-for-byte so strict XML parsers like {@code TEESimulator-RS} never reject valid keyboxes.
+     */
+    public static String sanitizeXml(String xml) {
+        if (xml == null || xml.isEmpty()) {
+            return xml == null ? "" : xml;
+        }
+        StringBuilder out = new StringBuilder(xml.length());
+        int len = xml.length();
+        int i = 0;
+        boolean inLeaf = false;
+        while (i < len) {
+            int lt = xml.indexOf('<', i);
+            if (lt < 0) {
+                appendXmlText(out, xml, i, len, inLeaf);
+                break;
+            }
+            if (lt > i) {
+                appendXmlText(out, xml, i, lt, inLeaf);
+            }
+            int gt = xml.indexOf('>', lt + 1);
+            if (gt < 0) {
+                out.append(xml, lt, len);
+                break;
+            }
+            String tag = xml.substring(lt, gt + 1);
+            out.append(tag);
+            String tagLow = tag.toLowerCase(Locale.ROOT);
+            if (!tagLow.startsWith("<!--") && !tagLow.startsWith("<?") && !tagLow.endsWith("/>")) {
+                if (tagLow.startsWith("</")) {
+                    if (isKeyboxLeafTag(tagLow.substring(2))) {
+                        inLeaf = false;
+                    }
+                } else if (isKeyboxLeafTag(tagLow.substring(1))) {
+                    inLeaf = true;
+                }
+            }
+            i = gt + 1;
+        }
+        return out.toString();
+    }
+
+    private static boolean isKeyboxLeafTag(String afterBracketLower) {
+        return startsWithTagName(afterBracketLower, "privatekey")
+                || startsWithTagName(afterBracketLower, "certificate")
+                || startsWithTagName(afterBracketLower, "numberofkeyboxes")
+                || startsWithTagName(afterBracketLower, "numberofcertificates");
+    }
+
+    private static boolean startsWithTagName(String s, String name) {
+        if (!s.startsWith(name)) {
+            return false;
+        }
+        if (s.length() == name.length()) {
+            return true;
+        }
+        char next = s.charAt(name.length());
+        return next == '>' || next == ' ' || next == '\t' || next == '\r' || next == '\n' || next == '/';
+    }
+
+    private static void appendXmlText(StringBuilder out, String xml, int start, int end, boolean inLeaf) {
+        if (inLeaf) {
+            out.append(xml, start, end);
+            return;
+        }
+        for (int k = start; k < end; k++) {
+            char c = xml.charAt(k);
+            if (c == ' ' || c == '\t' || c == '\r' || c == '\n') {
+                out.append(c);
+            }
+        }
+    }
+
+    /** Returns an updated {@code integrity.keystore_module} summary string reflecting a fresh valid keybox import. */
+    public static String markImportedInRawStatus(String rawValue, String expiryDate, boolean expiringSoon) {
+        String stateTok = (expiringSoon ? "expiring" : "valid")
+                + (expiryDate != null && !expiryDate.isEmpty() ? "(" + expiryDate + ")" : "");
+        if (rawValue == null || rawValue.trim().isEmpty()) {
+            return "module=tricky_store daemon=alive keybox=present kb_state=" + stateTok + " claude=gen";
+        }
+        String[] parts = rawValue.trim().split("\\s+");
+        StringBuilder sb = new StringBuilder();
+        boolean sawKeybox = false;
+        boolean sawKbState = false;
+        for (int i = 0; i < parts.length; i++) {
+            String tok = parts[i];
+            if (tok.isEmpty()
+                    || "keybox-aosp-sw".equalsIgnoreCase(tok)
+                    || "keybox-expired".equalsIgnoreCase(tok)
+                    || "keybox-expiring-soon".equalsIgnoreCase(tok)
+                    || "native-tee-direct".equalsIgnoreCase(tok)) {
+                continue;
+            }
+            if (tok.startsWith("keybox=")) {
+                tok = "keybox=present";
+                sawKeybox = true;
+            } else if (tok.startsWith("kb_state=")) {
+                tok = "kb_state=" + stateTok;
+                sawKbState = true;
+            }
+            if (sb.length() > 0) sb.append(' ');
+            sb.append(tok);
+        }
+        if (!sawKeybox) {
+            if (sb.length() > 0) sb.append(' ');
+            sb.append("keybox=present");
+        }
+        if (!sawKbState) {
+            if (sb.length() > 0) sb.append(' ');
+            sb.append("kb_state=").append(stateTok);
+        }
+        if (expiringSoon) {
+            sb.append(" keybox-expiring-soon");
+        }
+        return sb.toString();
+    }
+
     /** Validates an imported {@code keybox.xml} text completely offline before disk write. */
     public static Result validate(String xml, long nowMs) {
         if (xml == null) {
             return new Result(CODE_EMPTY_OR_TOO_LARGE, false, "", 0, "null");
         }
-        String trimmed = xml.trim();
+        String trimmed = sanitizeXml(xml).trim();
         if (trimmed.isEmpty() || trimmed.length() > MAX_XML_BYTES) {
             return new Result(CODE_EMPTY_OR_TOO_LARGE, false, "", 0, "size");
         }
